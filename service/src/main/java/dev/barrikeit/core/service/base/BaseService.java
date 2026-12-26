@@ -12,6 +12,7 @@ import dev.barrikeit.core.filter.constants.EntityConstants;
 import dev.barrikeit.core.filter.constants.ExceptionConstants;
 import dev.barrikeit.core.exception.NotFoundException;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * <b>Base Service Class</b>
@@ -19,6 +20,11 @@ import org.springframework.data.domain.Sort;
  * <p>This abstract class provides a basic implementation of service operations for finding
  * entities and their corresponding DTOs. It interacts with a {@link BaseRepository} for data
  * access and uses a {@link BaseMapper} for object mapping between entities and DTOs.
+ *
+ * <p>Reads run in a read-only transaction, so that the mapper can load lazy relations. The methods
+ * are annotated, not the class: {@code @Transactional} is inherited, and on the class it would make
+ * the write methods that applications add read-only as well. A NotFoundException does not roll back,
+ * so a caller that catches it can still commit its own transaction.
  *
  * @param <E> the entity type that extends {@link BaseEntity}.
  * @param <I> the type of the entity's identifier, which must be {@link Serializable}.
@@ -36,6 +42,7 @@ public abstract class BaseService<E extends BaseEntity, I extends Serializable, 
    *
    * @return a list of DTOs representing all entities.
    */
+  @Transactional(readOnly = true)
   public List<D> findAll() {
     return repository.findAll(Sort.by(Sort.Direction.ASC, EntityConstants.ID)).stream()
         .map(mapper::toDto)
@@ -48,6 +55,7 @@ public abstract class BaseService<E extends BaseEntity, I extends Serializable, 
    * @param sort the sorting criteria.
    * @return a list of DTOs representing all entities.
    */
+  @Transactional(readOnly = true)
   public List<D> findAll(Sort sort) {
     return repository.findAll(sort).stream().map(mapper::toDto).toList();
   }
@@ -57,6 +65,7 @@ public abstract class BaseService<E extends BaseEntity, I extends Serializable, 
    *
    * @return a list of entities.
    */
+  @Transactional(readOnly = true)
   public List<E> findAllEntity() {
     return repository.findAll(Sort.by(Sort.Direction.ASC, EntityConstants.ID)).stream().toList();
   }
@@ -67,6 +76,7 @@ public abstract class BaseService<E extends BaseEntity, I extends Serializable, 
    * @param sort the sorting criteria.
    * @return a list of entities.
    */
+  @Transactional(readOnly = true)
   public List<E> findAllEntity(Sort sort) {
     return repository.findAll(sort).stream().toList();
   }
@@ -78,6 +88,7 @@ public abstract class BaseService<E extends BaseEntity, I extends Serializable, 
    * @return the DTO corresponding to the entity.
    * @throws NotFoundException if the entity is not found.
    */
+  @Transactional(readOnly = true, noRollbackFor = NotFoundException.class)
   public D find(I id) {
     return repository
         .findById(id)
@@ -92,6 +103,7 @@ public abstract class BaseService<E extends BaseEntity, I extends Serializable, 
    * @return the entity.
    * @throws NotFoundException if the entity is not found.
    */
+  @Transactional(readOnly = true, noRollbackFor = NotFoundException.class)
   public E findEntity(I id) {
     return repository
         .findById(id)

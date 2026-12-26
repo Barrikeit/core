@@ -10,9 +10,11 @@ public enum SearchOperation {
   ENDS_WITH,
   CONTAINS,
   IS_NULL,
-  IS_NOT_NULL;
+  IS_NOT_NULL,
+  /** Equality without exceptions: on text, exact and case sensitive. */
+  EXACT;
 
-  public static final String[] SIMPLE_OPERATION_SET = {":", "!", ">", "<", "~"};
+  public static final String[] SIMPLE_OPERATION_SET = {":", "!", ">", "<", "~", "="};
 
   public static final String OR_PREDICATE_FLAG = "'";
 
@@ -33,6 +35,7 @@ public enum SearchOperation {
       case '>' -> GREATER_THAN;
       case '<' -> LESS_THAN;
       case '~' -> LIKE;
+      case '=' -> EXACT;
       default -> null;
     };
   }

@@ -19,15 +19,19 @@ import dev.barrikeit.core.service.filter.base.BaseFilter;
 import dev.barrikeit.core.service.filter.base.BaseFilterBuilder;
 import dev.barrikeit.core.service.filter.specification.base.FilterSpecification;
 import dev.barrikeit.core.service.filter.specification.base.SearchCriteria;
+import dev.barrikeit.core.service.filter.specification.base.SearchOperation;
 import dev.barrikeit.core.data.mapper.BaseMapper;
 import dev.barrikeit.core.util.ReflectionUtil;
 import dev.barrikeit.core.filter.constants.ExceptionConstants;
 import dev.barrikeit.core.exception.BadRequestException;
 import dev.barrikeit.core.exception.NoSuchMethodException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.ObjectUtils;
 
 /**
@@ -49,11 +53,25 @@ public class FilterBaseService<
 
   private final BaseRepository<E, I> repository;
   private final BaseMapper<E, D> mapper;
+  private int unpagedLimit = 1000;
 
   protected FilterBaseService(BaseRepository<E, I> repository, BaseMapper<E, D> mapper) {
     super(repository, mapper);
     this.repository = repository;
     this.mapper = mapper;
+  }
+
+  /**
+   * Sets how many rows a search with {@code unpaged:true} returns at most.
+   *
+   * @param unpagedLimit a positive number; {@code core.search.unpaged-limit}, 1000 by default.
+   */
+  @Value("${core.search.unpaged-limit:1000}")
+  public void setUnpagedLimit(int unpagedLimit) {
+    if (unpagedLimit < 1) {
+      throw new IllegalArgumentException("core.search.unpaged-limit must be greater than 0");
+    }
+    this.unpagedLimit = unpagedLimit;
   }
 
   private static <E extends BaseEntity> Specification<E> getSpecification(SearchCriteria param) {
@@ -67,6 +85,10 @@ public class FilterBaseService<
         }
         String[] parts = getSearchCriteria().getKey().split("\\.");
         Join<E, Object> join = root.join(parts[0], JoinType.INNER);
+
+        if (getSearchCriteria().getOperation() == SearchOperation.EXACT) {
+          return exactPredicate(join.get(parts[1]), criteriaBuilder);
+        }
 
         String attributeValue = getSearchCriteria().getValue().toString();
 
@@ -92,6 +114,7 @@ public class FilterBaseService<
    * @param search Una cadena de texto que contiene los criterios de búsqueda.
    * @return Una página de DTOs que cumplen con los criterios de búsqueda.
    */
+  @Transactional(readOnly = true)
   public Page<D> search(@NotNull Pageable page, String search) {
     Page<E> paged = searchEntity(page, search);
     List<D> result = paged.getContent().stream().map(mapper::toDto).toList();
@@ -105,6 +128,7 @@ public class FilterBaseService<
    * @param search Una cadena de texto que contiene los criterios de búsqueda.
    * @return Una página de Entidades que cumplen con los criterios de búsqueda.
    */
+  @Transactional(readOnly = true)
   public Page<E> searchEntity(@NotNull Pageable page, String search) {
     BaseFilterBuilder<D, F> filterBuilder = instanceFilterBuilder(page, search);
     return filterBuilder.isUnpaged()
@@ -113,18 +137,16 @@ public class FilterBaseService<
   }
 
   /**
-   * Realiza una búsqueda no paginada y devuelve los resultados.
+   * Realiza una búsqueda no paginada y devuelve los resultados, como mucho {@code unpagedLimit}. El
+   * total de la página es el real, de modo que se ve si faltan resultados.
    *
    * @param filterBuilder El constructor de filtros que contiene los criterios de búsqueda.
    * @return Una página de Entidades que cumplen con los criterios de búsqueda.
    */
   private Page<E> searchEntityUnpaged(BaseFilterBuilder<D, F> filterBuilder) {
-    List<E> result =
-        repository
-            .findAll(createSpecificationField(filterBuilder), filterBuilder.getPage().getSort())
-            .stream()
-            .toList();
-    return new PageImpl<>(result, filterBuilder.getPage(), result.size());
+    return repository.findAll(
+        createSpecificationField(filterBuilder),
+        PageRequest.of(0, unpagedLimit, filterBuilder.getPage().getSort()));
   }
 
   /**

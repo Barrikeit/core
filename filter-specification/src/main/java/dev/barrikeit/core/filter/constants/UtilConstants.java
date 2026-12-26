@@ -9,5 +9,5 @@ public final class UtilConstants {
   public static final String UNPAGED_PARAMETRO_BUSQUEDA = "unpaged";
   public static final String SEPARADOR_CAMPOS_BUSQUEDA = ";";
   public static final String EXPRESION_REGULAR_PARAMETROS =
-      "(\\w+)([:!><])([^" + SEPARADOR_CAMPOS_BUSQUEDA + "]+)";
+      "(\\w+)([:!><=])([^" + SEPARADOR_CAMPOS_BUSQUEDA + "]+)";
 }

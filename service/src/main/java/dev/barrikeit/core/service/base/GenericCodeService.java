@@ -11,6 +11,7 @@ import dev.barrikeit.core.filter.constants.EntityConstants;
 import dev.barrikeit.core.filter.constants.ExceptionConstants;
 import dev.barrikeit.core.exception.NotFoundException;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * <b>Generic Code Service Class</b>
@@ -47,6 +48,7 @@ public abstract class GenericCodeService<
    * @return a list of DTOs representing all entities.
    */
   @Override
+  @Transactional(readOnly = true)
   public List<D> findAll() {
     return repository.findAll(Sort.by(Sort.Direction.ASC, EntityConstants.CODE)).stream()
         .map(this.mapper::toDto)
@@ -59,6 +61,7 @@ public abstract class GenericCodeService<
    * @return a list of entities.
    */
   @Override
+  @Transactional(readOnly = true)
   public List<E> findAllEntity() {
     return repository.findAll(Sort.by(Sort.Direction.ASC, EntityConstants.CODE)).stream().toList();
   }
@@ -70,6 +73,7 @@ public abstract class GenericCodeService<
    * @return the DTO corresponding to the entity.
    * @throws NotFoundException if the entity is not found.
    */
+  @Transactional(readOnly = true, noRollbackFor = NotFoundException.class)
   public D findByCode(C code) {
     return repository
         .findByCode(code)
@@ -84,6 +88,7 @@ public abstract class GenericCodeService<
    * @return the entity.
    * @throws NotFoundException if the entity is not found.
    */
+  @Transactional(readOnly = true, noRollbackFor = NotFoundException.class)
   public E findEntityByCode(C code) {
     return repository
         .findByCode(code)

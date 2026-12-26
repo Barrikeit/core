@@ -2,7 +2,6 @@ package dev.barrikeit.core.data.entity;
 
 import java.io.Serial;
 import java.io.Serializable;
-import java.util.Objects;
 
 public abstract class GenericEmbeddedEntity<I extends Serializable> extends BaseEntity
     implements Persistable<I> {
@@ -21,16 +20,18 @@ public abstract class GenericEmbeddedEntity<I extends Serializable> extends Base
     this.id = id;
   }
 
+  /** The same row: same type and same id. Without an id, only the same object is equal. */
   @Override
   public boolean equals(Object o) {
     if (this == o) return true;
     if (!(o instanceof GenericEmbeddedEntity<?> that)) return false;
-    return Objects.equals(id, that.id);
+    return id != null && id.equals(that.getId()) && getClass() == that.getClass();
   }
 
+  /** Does not depend on the id, which changes when the entity is saved. */
   @Override
   public int hashCode() {
-    return id != null ? id.hashCode() : 0;
+    return getClass().hashCode();
   }
 
   @Override

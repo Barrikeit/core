@@ -45,6 +45,13 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- Hibernate — provided, to recognise its proxies in equals -->
+        <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- Jakarta Persistence API — provided -->
         <dependency>
             <groupId>jakarta.persistence</groupId>

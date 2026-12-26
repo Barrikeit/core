@@ -2,7 +2,6 @@ package dev.barrikeit.core.data.entity;
 
 import java.io.Serial;
 import java.io.Serializable;
-import java.util.Objects;
 
 public abstract class GenericCodeEntity<I extends Serializable, C extends Serializable>
     extends GenericEntity<I> {
@@ -19,21 +18,6 @@ public abstract class GenericCodeEntity<I extends Serializable, C extends Serial
 
   public void setCode(C code) {
     this.code = code;
-  }
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof GenericCodeEntity<?, ?> that)) return false;
-    if (!super.equals(o)) return false;
-    return Objects.equals(code, that.code);
-  }
-
-  @Override
-  public int hashCode() {
-    int result = super.hashCode();
-    result = 31 * result + (code != null ? code.hashCode() : 0);
-    return result;
   }
 
   @Override
