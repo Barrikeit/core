@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:sessions;DB_CLOSE_DELAY=-1
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+security:
+  max-concurrent-sessions: 2
+  jwt:
+    issuer: test
+    secret: test-secret
+    expiration: 600
+    expiration-refresh: 900
+  rate-limit:
+    enabled: true
+logging:
+  level:
+    dev.barrikeit: DEBUG
