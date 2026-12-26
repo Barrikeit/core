@@ -11,17 +11,23 @@ import dev.barrikeit.core.web.filter.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.Locale;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.ConversionNotSupportedException;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.context.MessageSource;
+import org.springframework.context.MessageSourceAware;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.web.ErrorResponse;
@@ -34,6 +40,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.support.RequestContextUtils;
 
 /**
  * Global exception handler — translates application exceptions to RFC 7807 {@code
@@ -44,10 +51,23 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
  *
  * <p>What the user typed is never logged or sent back: log lines carry field names, exception types
  * and unformatted messages only.
+ *
+ * <p>Messages that are keys, those starting with {@code exception.}, are translated to the language
+ * of the request: first with the application's {@code MessageSource}, then with the English and
+ * Spanish texts of this module.
  */
 @Slf4j
 @RestControllerAdvice
-public class ExceptionController {
+public class ExceptionController implements MessageSourceAware {
+
+  private static final MessageSource CORE_TEXTS = coreTexts();
+
+  private MessageSource applicationTexts;
+
+  @Override
+  public void setMessageSource(MessageSource messageSource) {
+    this.applicationTexts = messageSource;
+  }
 
   // -------------------------------------------------------------------------
   // 400 — validation and bad request
@@ -78,7 +98,7 @@ public class ExceptionController {
     log.debug("{}: {}", ex.getClass().getSimpleName(), ex.getMessage());
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
     problem.setType(URI.create("urn:error:bad-request"));
-    problem.setTitle(ex.getFormattedMessage());
+    problem.setTitle(title(ex, problem, req));
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;
@@ -149,6 +169,7 @@ public class ExceptionController {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
     problem.setType(URI.create("urn:error:unauthorized"));
     problem.setTitle("Unauthorized");
+    problem.setDetail(translatedDetail(ex, req));
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;
@@ -165,6 +186,7 @@ public class ExceptionController {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
     problem.setType(URI.create("urn:error:forbidden"));
     problem.setTitle("Forbidden");
+    problem.setDetail(translatedDetail(ex, req));
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;
@@ -180,7 +202,7 @@ public class ExceptionController {
     log.debug("NotFoundException: {}", ex.getMessage());
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
     problem.setType(URI.create("urn:error:not-found"));
-    problem.setTitle(ex.getFormattedMessage());
+    problem.setTitle(title(ex, problem, req));
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;
@@ -194,12 +216,50 @@ public class ExceptionController {
   @ExceptionHandler(ConflictException.class)
   public ProblemDetail handleConflict(ConflictException ex, HttpServletRequest req) {
     log.debug("ConflictException: {}", ex.getMessage());
+    return conflict(ex, req);
+  }
+
+  private ProblemDetail conflict(ConflictException ex, HttpServletRequest req) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
     problem.setType(URI.create("urn:error:conflict"));
-    problem.setTitle(ex.getFormattedMessage());
+    problem.setTitle(title(ex, problem, req));
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;
+  }
+
+  /**
+   * The error for a broken unique or foreign key, or null if the exception is about anything else.
+   *
+   * <p>{@link #handleUnexpected} calls it, instead of listing the exception above, for the reason
+   * given in {@link #handleInvalidRequest}. The database's own message is not used: it quotes the
+   * query, the names of tables and constraints, and what the user typed.
+   */
+  private static ConflictException brokenKey(Exception ex) {
+    for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SQLException sql && sql.getSQLState() != null) {
+        String key =
+            switch (sql.getSQLState()) {
+              case "23505" -> "exception.data.duplicate";
+              case "23001", "23503", "23506" -> "exception.data.related";
+              case "23000" -> brokenMySqlKey(sql.getErrorCode());
+              default -> null;
+            };
+        if (key != null) {
+          return new ConflictException(key);
+        }
+      }
+    }
+    return null;
+  }
+
+  /** MySQL has a single state for all integrity errors; only its own code tells them apart. */
+  private static String brokenMySqlKey(int errorCode) {
+    return switch (errorCode) {
+      case 1062, 1586 -> "exception.data.duplicate";
+      case 1216, 1217, 1451, 1452 -> "exception.data.related";
+      default -> null;
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -212,6 +272,11 @@ public class ExceptionController {
     if (clientError != null) {
       return clientProblem(ex, clientError, req);
     }
+    ConflictException brokenKey = brokenKey(ex);
+    if (brokenKey != null) {
+      log.debug("{}: {}", ex.getClass().getSimpleName(), brokenKey.getMessage());
+      return conflict(brokenKey, req);
+    }
     log.error("UnhandledException", ex);
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
     problem.setType(URI.create("urn:error:internal"));
@@ -219,6 +284,54 @@ public class ExceptionController {
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;
+  }
+
+  // -------------------------------------------------------------------------
+  // Texts for the client
+  // -------------------------------------------------------------------------
+
+  private String title(BaseException ex, ProblemDetail problem, HttpServletRequest req) {
+    if (!ex.isI18nKey()) {
+      return ex.getFormattedMessage();
+    }
+    String text = translate(ex, req);
+    return text != null ? text : HttpStatus.valueOf(problem.getStatus()).getReasonPhrase();
+  }
+
+  /** Only a translated key is sent: other messages of a 401 or 403 were written for the log. */
+  private String translatedDetail(BaseException ex, HttpServletRequest req) {
+    return ex.isI18nKey() ? translate(ex, req) : null;
+  }
+
+  /** The text for a message that is a key, or null if nobody has one that can be used. */
+  private String translate(BaseException ex, HttpServletRequest req) {
+    String key = ex.getMessage();
+    Locale locale = RequestContextUtils.getLocale(req);
+    for (MessageSource texts : new MessageSource[] {applicationTexts, CORE_TEXTS}) {
+      if (texts == null) {
+        continue;
+      }
+      try {
+        String text = texts.getMessage(key, ex.getMessageArgs(), null, locale);
+        // With useCodeAsDefaultMessage, a MessageSource answers the key when it has no text
+        if (StringUtils.hasText(text) && !text.equals(key)) {
+          return text;
+        }
+      } catch (RuntimeException e) {
+        log.warn("The text for {} has a wrong format", key);
+      }
+    }
+    log.warn("There is no text for {}", key);
+    return null;
+  }
+
+  private static MessageSource coreTexts() {
+    ResourceBundleMessageSource texts = new ResourceBundleMessageSource();
+    texts.setBundleClassLoader(ExceptionController.class.getClassLoader());
+    texts.setBasename("dev/barrikeit/core/rest/errors");
+    texts.setDefaultEncoding(StandardCharsets.UTF_8.name());
+    texts.setFallbackToSystemLocale(false); // other languages get English, not the server's
+    return texts;
   }
 
   // -------------------------------------------------------------------------

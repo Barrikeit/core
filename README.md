@@ -103,7 +103,34 @@ What changes:
 
 ### Data, errors and search
 
-No changes yet.
+- **Reads** of the base services (`find`, `findAll`, `findByCode`, `search`...) run in a read-only
+  transaction that includes the mapper, so a DTO can contain lazy relations with `open-in-view: false`.
+  A method that overrides one of them and writes needs its own `@Transactional`: otherwise it
+  inherits the read-only one and its changes may be lost. These services now get a Spring proxy even
+  if they only read, so their classes cannot be `final`.
+- **Conflicts:** breaking a unique or foreign key answers 409 instead of 500, without details of the
+  database. An application can change the texts: `exception.data.duplicate`, `exception.data.related`.
+- **Error messages** that start with `exception.` are translated to the language of the request, with
+  the application's `MessageSource` first and the English and Spanish texts of core after it. Other
+  languages get English. A 401 or 403 keeps its title and explains itself in `detail`. A key without
+  a text is logged, and the client gets the name of the status.
+- **Entity equality:** entities are equal if they have the same type and id; without an id, only to
+  themselves. `hashCode` no longer changes when an entity is saved, and code entities no longer
+  compare their code. Entities that override `equals` and `hashCode` keep their own rules: remove the
+  overrides to get these.
+- **`@Sanitize`** now trims the text when it is read from JSON, before validation. There is nothing to
+  register.
+- **`unpaged:true`** returns at most 1000 rows, or `core.search.unpaged-limit`. `totalElements` is
+  the real total, and `size` is the limit.
+- **Exact searches:** `name=Ana` finds only "Ana"; `name:ana` also finds "Mariana". `=` is case
+  sensitive and also works on numbers, booleans, enums, UUIDs, `LocalDate` and `OffsetDateTime`. In
+  a URL, write it as `%3D`.
+- **Text searches** work on H2 and MySQL, ignoring case. Only PostgreSQL uses `unaccent`, to ignore
+  accents as well, and it needs the extension, in a schema of the user's `search_path`:
+
+  ```sql
+  CREATE EXTENSION IF NOT EXISTS unaccent;
+  ```
 
 ## 2.0.0
 
