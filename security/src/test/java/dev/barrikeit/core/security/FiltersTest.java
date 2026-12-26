@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import dev.barrikeit.core.security.config.SecurityProperties;
 import dev.barrikeit.core.security.filter.AppHeaderValidatorFilter;
 import dev.barrikeit.core.security.filter.RateLimitingFilter;
+import dev.barrikeit.core.security.interceptor.AppHeaderValidatorInterceptor;
 import dev.barrikeit.core.security.interceptor.JwtChannelInterceptor;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
@@ -16,6 +17,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessagingException;
@@ -89,6 +91,29 @@ class FiltersTest {
   }
 
   // --- websocket login ---
+
+  /** Spring treats STOMP like CONNECT. */
+  @ParameterizedTest
+  @EnumSource(
+      value = StompCommand.class,
+      names = {"CONNECT", "STOMP"})
+  void bothConnectFramesAreChecked(StompCommand command) {
+    var app = new SecurityProperties.AppValidatorFilterProperties();
+    app.setAppHeaderNameValidationFilter(true);
+    app.setAppHeaderName("app");
+    app.setAppSelfName("me");
+    SecurityProperties properties = new SecurityProperties();
+    properties.setAppValidatorFilter(app);
+    StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
+    accessor.setLeaveMutable(true);
+    Message<byte[]> frame =
+        MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+    var login = new JwtChannelInterceptor(mock(JwtUtil.class), mock(UserSessionService.class));
+    assertThatThrownBy(() -> login.preSend(frame, null)).isInstanceOf(MessagingException.class);
+    var header = new AppHeaderValidatorInterceptor(properties);
+    assertThatThrownBy(() -> header.preSend(frame, null)).isInstanceOf(MessagingException.class);
+  }
 
   @Test
   void aWebSocketOnlyOpensWithAnAccessToken() {

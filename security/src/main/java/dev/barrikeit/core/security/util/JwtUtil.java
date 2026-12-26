@@ -15,6 +15,7 @@ import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 /**
  * JWT utility — generates and parses signed JWTs.
@@ -27,6 +28,9 @@ import org.springframework.stereotype.Service;
  *
  * <p>Token structure: Standard claims: jti, sub (username), iss (issuer), iat, exp Custom claims:
  * user (UUID), roles (List<String>), authorities (List<String>), refreshable (boolean)
+ *
+ * <p>With {@code security.enabled=false} and no JWT settings the bean still exists, so that the ones
+ * that depend on it do too, but it cannot issue or read tokens.
  */
 @Service
 public class JwtUtil {
@@ -40,6 +44,15 @@ public class JwtUtil {
 
   public JwtUtil(SecurityProperties properties) {
     SecurityProperties.JwtProperties jwt = properties.getJwt();
+    if (jwt == null || !StringUtils.hasText(jwt.getSecret())) {
+      this.secretKey = null;
+      this.issuer = null;
+      this.parser = null;
+      this.parserIgnoringExpiration = null;
+      this.accessTokenExpirationSec = 0;
+      this.refreshTokenExpirationSec = 0;
+      return;
+    }
     this.secretKey = Keys.hmacShaKeyFor(HashEncodeUtil.sha256Bytes(jwt.getSecret()));
     this.issuer = jwt.getIssuer();
     this.parser = Jwts.parser().requireIssuer(issuer).verifyWith(secretKey).build();
@@ -79,6 +92,7 @@ public class JwtUtil {
 
   private String buildToken(
       BasicUserDetails user, String jti, long expirationSeconds, boolean refreshable) {
+    requireSettings();
     Instant now = TimeUtil.instantNow();
     return Jwts.builder()
         .id(jti)
@@ -103,6 +117,7 @@ public class JwtUtil {
    * tokens — callers handle them.
    */
   public Claims parseToken(String token) {
+    requireSettings();
     return parser.parseSignedClaims(token).getPayload();
   }
 
@@ -111,7 +126,14 @@ public class JwtUtil {
    * checked. For ending or renewing a session, never for granting access.
    */
   public Claims parseTokenIgnoringExpiration(String token) {
+    requireSettings();
     return parserIgnoringExpiration.parseSignedClaims(token).getPayload();
+  }
+
+  private void requireSettings() {
+    if (secretKey == null) {
+      throw new IllegalStateException("security.jwt is not configured");
+    }
   }
 
   // -------------------------------------------------------------------------

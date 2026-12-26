@@ -34,6 +34,8 @@ class ConfigurationTest {
     new WebApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(SecurityAutoConfiguration.class))
         .withUserConfiguration(OwnController.class)
+        .withPropertyValues(
+            "security.jwt.issuer=test", "security.jwt.secret=a-secret-with-at-least-32-characters")
         .run(
             context -> {
               assertThat(context).hasSingleBean(AuthController.class);

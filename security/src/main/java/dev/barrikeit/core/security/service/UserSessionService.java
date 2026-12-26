@@ -5,7 +5,9 @@ import dev.barrikeit.core.security.data.entity.UserSession;
 import dev.barrikeit.core.security.data.repository.UserSessionRepository;
 import dev.barrikeit.core.security.util.TokenType;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -80,9 +82,13 @@ public class UserSessionService {
   }
 
   /**
-   * Returns the number of unexpired sessions of the given type for a user. Used to enforce {@code
-   * security.max-concurrent-sessions}.
+   * Returns the jtis that still have a session record, with one query. The rest have been revoked.
    */
+  public Set<String> findExistingJtis(Collection<String> jtis) {
+    return jtis.isEmpty() ? Set.of() : repository.findExistingJtis(jtis);
+  }
+
+  /** Returns the number of unexpired sessions of the given type for a user. */
   public int activeSessions(UUID userId, TokenType tokenType) {
     return repository.countByUserIdAndTokenTypeAndExpiresAtAfter(
         userId, tokenType.name(), OffsetDateTime.now());
@@ -99,7 +105,29 @@ public class UserSessionService {
     return repository.deletePair(userId, jti) > 0;
   }
 
-  /** Revokes all sessions for a user — used on account deletion or forced logout. */
+  /**
+   * Revokes a user's oldest sessions until at most {@code keep} unexpired ones are left. Used to
+   * enforce {@code security.max-concurrent-sessions}.
+   *
+   * @return how many were revoked
+   */
+  @Transactional
+  public int revokeOldestSessions(UUID userId, int keep) {
+    // A session lives as long as its REFRESH token: the ACCESS one expires long before
+    List<UserSession> newestFirst =
+        repository.findByUserIdAndTokenTypeAndExpiresAtAfterOrderByIssuedAtDesc(
+            userId, TokenType.REFRESH.name(), OffsetDateTime.now());
+    List<UserSession> oldest = newestFirst.stream().skip(keep).toList();
+    oldest.forEach(session -> repository.deletePair(userId, session.getJti()));
+    return oldest.size();
+  }
+
+  /**
+   * Revokes all sessions for a user — used on account deletion or forced logout.
+   *
+   * <p>Call it when banning or disabling a user too. Issued access tokens work until their session
+   * is gone, and WebSocket applications only see sessions, not whether the user is banned.
+   */
   @Transactional
   public void revokeAll(UUID userId) {
     repository.deleteByUserId(userId);

@@ -9,8 +9,11 @@ import dev.barrikeit.core.security.data.entity.UserSession;
 import dev.barrikeit.core.security.data.repository.UserSessionRepository;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
+import jakarta.persistence.EntityManagerFactory;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,6 +34,7 @@ class AuthHttpTest extends HttpTestBase {
   @Autowired SecurityProperties properties;
   @Autowired JwtUtil jwtUtil;
   @Autowired TestApp.Users users;
+  @Autowired EntityManagerFactory entityManagers;
 
   @BeforeEach
   void clean() {
@@ -118,9 +122,39 @@ class AuthHttpTest extends HttpTestBase {
   }
 
   @Test
-  void liveSessionsStillCount() throws Exception {
-    for (int i = 0; i < 2; i++) login();
-    assertThat(loginStatus(TestApp.PASSWORD)).isEqualTo(400);
+  void atTheLimitALoginEndsTheOldestSession() throws Exception {
+    String first = login().get("token").asText();
+    String second = login().get("token").asText();
+    String third = login().get("token").asText();
+    assertThat(privateStatus(first)).isEqualTo(401);
+    assertThat(privateStatus(second)).isEqualTo(200);
+    assertThat(privateStatus(third)).isEqualTo(200);
+    assertThat(sessions.count()).isEqualTo(4); // both tokens of each
+  }
+
+  // --- bulk deletes ---
+
+  @Test
+  void deletingSeveralSessionsTakesOneStatement() {
+    for (int i = 0; i < 3; i++) expiredSession(false);
+    assertThat(statementsOf(() -> sessionService.deleteExpiredSessions())).isEqualTo(1);
+    assertThat(sessions.count()).isZero();
+
+    for (int i = 0; i < 3; i++) expiredSession(false);
+    assertThat(statementsOf(() -> sessionService.deleteExpiredSessions(TestApp.USER_ID)))
+        .isEqualTo(1);
+    assertThat(sessions.count()).isZero();
+
+    for (int i = 0; i < 3; i++) expiredSession(true);
+    assertThat(statementsOf(() -> sessionService.revokeAll(TestApp.USER_ID))).isEqualTo(1);
+    assertThat(sessions.count()).isZero();
+  }
+
+  private long statementsOf(Runnable action) {
+    Statistics statistics = entityManagers.unwrap(SessionFactory.class).getStatistics();
+    long before = statistics.getPrepareStatementCount();
+    action.run();
+    return statistics.getPrepareStatementCount() - before;
   }
 
   // --- input ---

@@ -1,6 +1,5 @@
 package dev.barrikeit.core.security.service;
 
-import dev.barrikeit.core.exception.BadRequestException;
 import dev.barrikeit.core.exception.UnauthorizedException;
 import dev.barrikeit.core.security.config.SecurityProperties;
 import dev.barrikeit.core.security.data.entity.BasicUserDetails;
@@ -127,12 +126,13 @@ public class AuthService {
   private JwtDto issueTokenPair(BasicUserDetails user) {
     UUID userId = user.getId();
 
-    // A session lives as long as its REFRESH token: the ACCESS one expires long before
     userSessionService.deleteExpiredSessions(userId);
-    int activeSessions = userSessionService.activeSessions(userId, TokenType.REFRESH);
     Integer maxSessions = securityProperties.getMaxConcurrentSessions();
-    if (maxSessions != null && activeSessions >= maxSessions) {
-      throw new BadRequestException("exception.auth.max-sessions", user.getUsername());
+    if (maxSessions != null) {
+      int revoked = userSessionService.revokeOldestSessions(userId, maxSessions - 1);
+      if (revoked > 0) {
+        log.debug("Session limit reached: {} old session(s) revoked", revoked);
+      }
     }
 
     String accessJti = UUID.randomUUID().toString();

@@ -1,7 +1,5 @@
 package dev.barrikeit.core.security.config;
 
-import java.util.Arrays;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -12,18 +10,16 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
-import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Abstract base security configuration for STOMP-over-WebSocket applications.
  *
  * <p>Unlike {@link SecurityConfiguration} (the REST base), authentication here is performed at the
- * STOMP interceptor level by {@link dev.barrikeit.core.security.interceptor.JwtChannelInterceptor} on the {@code
- * CONNECT} frame — so no JWT servlet filter is added to the HTTP chain. This base only secures the
- * HTTP surface (handshake endpoint, health/version endpoints, security headers, CORS) and enables
- * {@code @PreAuthorize} on {@code @MessageMapping} methods.
+ * STOMP level by {@link dev.barrikeit.core.security.interceptor.JwtChannelInterceptor} — so no JWT
+ * servlet filter is added to the HTTP chain. This base only secures the HTTP surface (handshake
+ * endpoint, health/version endpoints, security headers, CORS). Messages are secured by {@link
+ * WebSocketSecurityAutoConfiguration}, without any code in the application.
  *
  * <p>There is no HTTP login of any kind: an HTTP path that is not in {@link #publicEndpoints()}
  * always answers 401.
@@ -117,32 +113,6 @@ public abstract class WebSocketSecurityConfiguration {
 
   @Bean
   public CorsConfigurationSource corsConfigurationSource() {
-    CorsConfiguration configuration = new CorsConfiguration();
-    SecurityProperties.CorsProperties cors = securityProperties.getCors();
-
-    if (cors != null && Boolean.TRUE.equals(cors.getEnabled()) && cors.getAllowed() != null) {
-      configuration.setAllowedOriginPatterns(splitTrimmed(cors.getAllowed().getOrigins()));
-      configuration.setAllowedMethods(splitTrimmed(cors.getAllowed().getMethods()));
-      configuration.setAllowedHeaders(splitTrimmed(cors.getAllowed().getHeaders()));
-      configuration.setAllowCredentials(true);
-    }
-
-    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-    String pattern =
-        (cors != null && cors.getPath() != null && cors.getPath().getPattern() != null)
-            ? cors.getPath().getPattern()
-            : "/**";
-    source.registerCorsConfiguration(pattern, configuration);
-    return source;
-  }
-
-  private static List<String> splitTrimmed(String csv) {
-    if (csv == null) {
-      return List.of();
-    }
-    return Arrays.stream(csv.split(","))
-        .map(String::trim)
-        .filter(s -> !s.isEmpty())
-        .toList();
+    return CorsSupport.source(securityProperties.getCors(), true);
   }
 }

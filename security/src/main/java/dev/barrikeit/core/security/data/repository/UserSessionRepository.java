@@ -3,8 +3,10 @@ package dev.barrikeit.core.security.data.repository;
 import dev.barrikeit.core.security.data.entity.UserSession;
 import dev.barrikeit.core.springframework.data.repository.GenericRepository;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -32,9 +34,21 @@ public interface UserSessionRepository extends GenericRepository<UserSession, UU
   int countByUserIdAndTokenTypeAndExpiresAtAfter(
       UUID userId, String tokenType, OffsetDateTime now);
 
-  void deleteByUserId(UUID userId);
+  List<UserSession> findByUserIdAndTokenTypeAndExpiresAtAfterOrderByIssuedAtDesc(
+      UUID userId, String tokenType, OffsetDateTime now);
 
-  void deleteByUserIdAndExpiresAtBefore(UUID userId, OffsetDateTime now);
+  /** Which of these jtis still have a session. */
+  @Query("select s.jti from UserSession s where s.jti in :jtis")
+  Set<String> findExistingJtis(@Param("jtis") Collection<String> jtis);
+
+  @Modifying(flushAutomatically = true)
+  @Query("delete from UserSession s where s.userId = :userId")
+  void deleteByUserId(@Param("userId") UUID userId);
+
+  @Modifying(flushAutomatically = true)
+  @Query("delete from UserSession s where s.userId = :userId and s.expiresAt < :now")
+  void deleteByUserIdAndExpiresAtBefore(
+      @Param("userId") UUID userId, @Param("now") OffsetDateTime now);
 
   /**
    * Deletes both rows of a pair given either jti, even if one of them is already gone. A single
@@ -50,5 +64,7 @@ public interface UserSessionRepository extends GenericRepository<UserSession, UU
 
   /** Cleans up expired sessions — call periodically via a scheduler. */
   @Transactional
-  void deleteByExpiresAtBefore(OffsetDateTime now);
+  @Modifying(flushAutomatically = true)
+  @Query("delete from UserSession s where s.expiresAt < :now")
+  void deleteByExpiresAtBefore(@Param("now") OffsetDateTime now);
 }

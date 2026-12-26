@@ -5,7 +5,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
-import java.util.Objects;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -54,19 +53,4 @@ public class UserSession extends GenericEntity<UUID> {
   /** Token type — "ACCESS" or "REFRESH". See {@link dev.barrikeit.core.security.util.TokenType}. */
   @Column(name = "token_type", nullable = false)
   private String tokenType;
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof UserSession that)) return false;
-    if (!super.equals(o)) return false;
-    return Objects.equals(id, that.id)
-        && Objects.equals(jti, that.jti)
-        && Objects.equals(userId, that.userId);
-  }
-
-  @Override
-  public int hashCode() {
-    return id != null ? id.hashCode() : 0;
-  }
 }

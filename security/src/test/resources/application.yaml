@@ -5,11 +5,13 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: create-drop
+    properties:
+      hibernate.generate_statistics: true
 security:
   max-concurrent-sessions: 2
   jwt:
     issuer: test
-    secret: test-secret
+    secret: test-secret-with-at-least-32-characters
     expiration: 600
     expiration-refresh: 900
   rate-limit:

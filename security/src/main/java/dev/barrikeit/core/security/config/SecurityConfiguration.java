@@ -18,9 +18,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Abstract base security configuration for stateless JWT REST APIs.
@@ -137,35 +135,6 @@ public abstract class SecurityConfiguration {
 
   @Bean
   public CorsConfigurationSource corsConfigurationSource() {
-    SecurityProperties.CorsProperties cors = securityProperties.getCors();
-    CorsConfiguration config = new CorsConfiguration();
-
-    if (cors != null && Boolean.TRUE.equals(cors.getEnabled())) {
-      if (cors.getAllowed() != null) {
-        if (cors.getAllowed().getOrigins() != null) {
-          config.addAllowedOrigin(cors.getAllowed().getOrigins());
-        }
-        if (cors.getAllowed().getMethods() != null) {
-          for (String m : cors.getAllowed().getMethods().split(",")) {
-            config.addAllowedMethod(m.trim());
-          }
-        }
-        if (cors.getAllowed().getHeaders() != null) {
-          config.addAllowedHeader(cors.getAllowed().getHeaders());
-        }
-      }
-    } else {
-      config.addAllowedOrigin("*");
-      config.addAllowedMethod("*");
-      config.addAllowedHeader("*");
-    }
-
-    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-    String pattern =
-        (cors != null && cors.getPath() != null && cors.getPath().getPattern() != null)
-            ? cors.getPath().getPattern()
-            : "/**";
-    source.registerCorsConfiguration(pattern, config);
-    return source;
+    return CorsSupport.source(securityProperties.getCors(), false);
   }
 }

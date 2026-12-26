@@ -7,23 +7,23 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
-import org.springframework.messaging.MessagingException;
-import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.stereotype.Component;
 
 /**
- * STOMP interceptor interceptor that validates the custom application-identity header on the {@code
- * CONNECT} frame, mirroring {@link dev.barrikeit.core.security.filter.AppHeaderValidatorFilter} for the
+ * STOMP interceptor that validates the custom application-identity header on the {@code CONNECT} (or
+ * {@code STOMP}) frame, mirroring {@link dev.barrikeit.core.security.filter.AppHeaderValidatorFilter} for the
  * servlet world.
  *
  * <p>Behaviour is driven by {@link SecurityProperties.AppValidatorFilterProperties}: when {@code
  * appHeaderNameValidationFilter} is true the configured header must be present and equal to {@code
- * appSelfName}, otherwise the CONNECT is rejected.
+ * appSelfName}, otherwise the connection is rejected with {@code
+ * AUTH_FAILED}.
  *
- * <p>Active only when {@code security.enabled=true} (or the property is missing).
+ * <p>{@link dev.barrikeit.core.security.config.WebSocketSecurityAutoConfiguration} registers it.
+ * Active only when {@code security.enabled=true} (or the property is missing).
  */
 @Slf4j
 @Component
@@ -39,7 +39,7 @@ public class AppHeaderValidatorInterceptor implements ChannelInterceptor {
     StompHeaderAccessor accessor =
         MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
 
-    if (accessor == null || !StompCommand.CONNECT.equals(accessor.getCommand())) {
+    if (accessor == null || !JwtChannelInterceptor.isConnect(accessor.getCommand())) {
       return message;
     }
 
@@ -54,7 +54,7 @@ public class AppHeaderValidatorInterceptor implements ChannelInterceptor {
 
     if (calledAppId == null || calledAppId.isBlank() || !calledAppId.equals(cfg.getAppSelfName())) {
       log.debug("STOMP CONNECT rejected — invalid app header");
-      throw new MessagingException("App header inválido — esperado: " + cfg.getAppSelfName());
+      throw new StompRejectedException(StompRejectedException.AUTH_FAILED);
     }
 
     log.debug("STOMP CONNECT app header OK");

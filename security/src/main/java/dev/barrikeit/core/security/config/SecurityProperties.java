@@ -1,11 +1,19 @@
 package dev.barrikeit.core.security.config;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.convert.DurationUnit;
+import org.springframework.util.StringUtils;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * Binds the {@code security.*} block from application.yml / application.properties.
@@ -26,7 +34,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   max-concurrent-sessions: 3
  *   jwt:
  *     issuer: my-app
- *     secret: my-secret
+ *     secret: at-least-32-characters-long-secret
  *     expiration: 3600
  *     expiration-refresh: 86400
  *   cors:
@@ -47,31 +55,73 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     app-header-name-validation-filter: true
  *     app-header-name: X-App-Name
  *     app-self-name: my-app
+ *   websocket:
+ *     topics: /topic/news, /topic/rooms/**
+ *     session-check-interval: 30s
  * </pre>
+ *
+ * <p>Checked at startup. The JWT settings are only required while security is enabled.
  */
 @Getter
 @Setter
+@Validated
 @ConfigurationProperties(prefix = "security", ignoreUnknownFields = false)
 public class SecurityProperties {
 
+  private static final int MIN_SECRET_LENGTH = 32;
+
   private Boolean enabled;
+
+  /** At the limit, a new login ends the user's oldest session. No limit if missing. */
+  @Min(1)
   private Integer maxConcurrentSessions;
+
   private CorsProperties cors;
   private JwtProperties jwt;
   private AppValidatorFilterProperties appValidatorFilter;
   private RateLimitProperties rateLimit;
+  @NotNull @Valid private WebSocketProperties websocket = new WebSocketProperties();
+
+  // The JWT checks live here, and not on the fields, because they depend on `enabled` and because
+  // the startup error prints the value of a rejected field: it must never be the secret.
+
+  @AssertTrue(message = "security.jwt.issuer is required")
+  boolean isJwtIssuerValid() {
+    return disabled() || (jwt != null && StringUtils.hasText(jwt.getIssuer()));
+  }
+
+  @AssertTrue(message = "security.jwt.secret is required and must have at least 32 characters")
+  boolean isJwtSecretValid() {
+    return disabled()
+        || (jwt != null
+            && StringUtils.hasText(jwt.getSecret())
+            && jwt.getSecret().length() >= MIN_SECRET_LENGTH);
+  }
+
+  @AssertTrue(
+      message = "security.jwt.expiration and security.jwt.expiration-refresh cannot be negative")
+  boolean isJwtExpirationValid() {
+    return disabled()
+        || jwt == null
+        || (jwt.getExpiration() >= 0 && jwt.getExpirationRefresh() >= 0);
+  }
+
+  private boolean disabled() {
+    return Boolean.FALSE.equals(enabled);
+  }
 
   @Getter
   @Setter
   public static class JwtProperties {
-    @NotBlank private String issuer;
+    private String issuer;
 
-    @NotBlank private String secret;
+    /** At least 32 characters. */
+    private String secret;
 
-    @Min(0)
+    /** Seconds. */
     private long expiration;
 
-    @Min(0)
+    /** Seconds. */
     private long expirationRefresh;
   }
 
@@ -120,5 +170,21 @@ public class SecurityProperties {
      * one allowance.
      */
     private List<String> trustedProxies = List.of();
+  }
+
+  @Getter
+  @Setter
+  public static class WebSocketProperties {
+    /**
+     * Destinations, besides {@code /user/queue/**}, that any authenticated client may subscribe to.
+     * Ant patterns are allowed. None by default.
+     */
+    @NotNull private List<String> topics = List.of();
+
+    /** How often open sockets are checked for revoked sessions. A plain number is in seconds. */
+    @NotNull
+    @DurationMin(millis = 100)
+    @DurationUnit(ChronoUnit.SECONDS)
+    private Duration sessionCheckInterval = Duration.ofSeconds(30);
   }
 }
