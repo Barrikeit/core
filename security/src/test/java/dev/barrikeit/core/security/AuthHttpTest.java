@@ -11,6 +11,8 @@ import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -199,7 +201,66 @@ class AuthHttpTest extends HttpTestBase {
     assertThat(output.getAll()).doesNotContain("UnhandledException", "\tat ");
   }
 
+  // --- together with the errors and entities of the other modules ---
+
+  @Test
+  void aRefusedLoginOrRefreshSaysWhyInTheLanguageOfTheRequest() throws Exception {
+    Pair used = expiredSession(true);
+    refresh(used.access, used.refresh);
+    String[][] cases = {
+      {"en", "Incorrect username or password", "The session is not valid", "The account is locked"},
+      {"es", "Usuario o contraseña incorrectos", "La sesión no es válida", "La cuenta está bloqueada"},
+    };
+    for (String[] c : cases) {
+      users.banned = false;
+      assertThat(refusal(c[0], "/login", credentials("alice", "wrong"))).isEqualTo(c[1]);
+      assertThat(refusal(c[0], "/login", credentials("nobody", "wrong"))).isEqualTo(c[1]);
+      assertThat(refusal(c[0], "/refresh", null, used)).isEqualTo(c[2]);
+      users.banned = true;
+      assertThat(refusal(c[0], "/login", credentials("alice", TestApp.PASSWORD))).isEqualTo(c[3]);
+    }
+  }
+
+  @Test
+  void theUsernameIsTrimmedButNotThePassword() throws Exception {
+    String login = "/api/v1/auth/login";
+    assertThat(send("POST", login, credentials(" alice ", TestApp.PASSWORD)).statusCode())
+        .isEqualTo(200);
+    assertThat(loginStatus(" " + TestApp.PASSWORD + " ")).isEqualTo(401);
+  }
+
+  @Test
+  void aSessionKeepsItsIdentityWhenItIsSaved() {
+    UserSession session = session("jti", "pair", OffsetDateTime.now().plusMinutes(1), "ACCESS");
+    UserSession twin = session.toBuilder().build();
+    Set<UserSession> set = new HashSet<>(Set.of(session));
+    assertThat(session).isNotEqualTo(twin);
+    sessions.save(session);
+    assertThat(set).contains(session);
+    assertThat(sessions.findByUserIdAndJti(TestApp.USER_ID, "jti")).hasValue(session);
+    assertThat(sessions.save(twin)).isNotEqualTo(session);
+  }
+
   // --- helpers ---
+
+  private String refusal(String language, String path, String body, Pair... pair)
+      throws Exception {
+    var response =
+        pair.length == 0
+            ? send("POST", "/api/v1/auth" + path, body, "Accept-Language", language)
+            : send(
+                "POST",
+                "/api/v1/auth" + path,
+                body,
+                "Accept-Language",
+                language,
+                "Authorization",
+                "Bearer " + pair[0].access,
+                "X-Refresh-Token",
+                pair[0].refresh);
+    assertThat(response.statusCode()).isEqualTo(401);
+    return new ObjectMapper().readTree(response.body()).get("detail").asText();
+  }
 
   private record Pair(String access, String refresh) {}
 
@@ -224,15 +285,18 @@ class AuthHttpTest extends HttpTestBase {
   }
 
   private void store(String jti, String pair, OffsetDateTime expiry, String type) {
-    sessions.save(
-        UserSession.builder()
-            .userId(TestApp.USER_ID)
-            .jti(jti)
-            .jtiPair(pair)
-            .issuedAt(OffsetDateTime.now().minusMinutes(5))
-            .expiresAt(expiry)
-            .tokenType(type)
-            .build());
+    sessions.save(session(jti, pair, expiry, type));
+  }
+
+  private static UserSession session(String jti, String pair, OffsetDateTime expiry, String type) {
+    return UserSession.builder()
+        .userId(TestApp.USER_ID)
+        .jti(jti)
+        .jtiPair(pair)
+        .issuedAt(OffsetDateTime.now().minusMinutes(5))
+        .expiresAt(expiry)
+        .tokenType(type)
+        .build();
   }
 
   private JsonNode login() throws Exception {
