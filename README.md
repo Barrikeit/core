@@ -21,6 +21,18 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## 2.1.0
+
+Built on Spring Boot 3.5.16.
+
+### Login, sessions and WebSocket
+
+No changes yet.
+
+### Data, errors and search
+
+No changes yet.
+
 ## 2.0.0
 
 - **Packages** moved from `dev.barrikeit.*` to `dev.barrikeit.core.*`, so that library and
