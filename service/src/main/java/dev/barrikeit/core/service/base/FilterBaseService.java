@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.extern.log4j.Log4j2;
 import dev.barrikeit.core.springframework.data.entity.BaseEntity;
 import dev.barrikeit.core.springframework.data.repository.BaseRepository;
@@ -93,7 +94,7 @@ public class FilterBaseService<
         String attributeValue = getSearchCriteria().getValue().toString();
 
         return criteriaBuilder.like(
-            criteriaBuilder.lower(join.get(parts[1]).as(String.class)),
+            criteriaBuilder.lower(textOf(join.get(parts[1]), criteriaBuilder)),
             "%" + attributeValue.toLowerCase() + "%");
       }
     };
@@ -190,6 +191,25 @@ public class FilterBaseService<
       }
     }
 
-    return conditions.stream().reduce(Specification::and).orElse(null);
+    return conditions.isEmpty() ? null : allOf(conditions);
+  }
+
+  /**
+   * All the conditions in a single list. Joined one to another with {@code and}, each one is nested in
+   * the next, and a search with a thousand of them exhausts the stack.
+   */
+  private static <E extends BaseEntity> Specification<E> allOf(List<Specification<E>> conditions) {
+    return (root, query, criteriaBuilder) -> {
+      Predicate[] predicates =
+          conditions.stream()
+              .map(condition -> condition.toPredicate(root, query, criteriaBuilder))
+              .filter(Objects::nonNull)
+              .toArray(Predicate[]::new);
+      return switch (predicates.length) {
+        case 0 -> null;
+        case 1 -> predicates[0];
+        default -> criteriaBuilder.and(predicates);
+      };
+    };
   }
 }

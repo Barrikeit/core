@@ -7,18 +7,23 @@ import dev.barrikeit.core.exception.ForbiddenException;
 import dev.barrikeit.core.exception.NotFoundException;
 import dev.barrikeit.core.exception.UnauthorizedException;
 import dev.barrikeit.core.exception.ValidationException;
+import dev.barrikeit.core.util.validation.SearchParams;
 import dev.barrikeit.core.web.filter.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.ConversionNotSupportedException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.context.MessageSource;
 import org.springframework.context.MessageSourceAware;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -36,8 +41,10 @@ import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.support.RequestContextUtils;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Global exception handler — translates application exceptions to RFC 7807 {@code
@@ -56,6 +63,10 @@ import org.springframework.web.servlet.support.RequestContextUtils;
 @Slf4j
 @RestControllerAdvice
 public class ExceptionController implements MessageSourceAware {
+
+  /** By name, because an application may not have Spring Data. */
+  private static final String SORT_RESOLVER =
+      "org.springframework.data.web.SortHandlerMethodArgumentResolver";
 
   private MessageSource applicationTexts;
 
@@ -148,9 +159,56 @@ public class ExceptionController implements MessageSourceAware {
           URI.create("urn:error:" + known.name().toLowerCase(Locale.ROOT).replace('_', '-')));
       problem.setTitle(known.getReasonPhrase());
     }
+    problem.setDetail(malformedSearch(ex));
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;
+  }
+
+  /** The text of {@code @SearchParams}, already translated, or null if the error is another one. */
+  private static String malformedSearch(Exception ex) {
+    if (ex instanceof HandlerMethodValidationException invalid) {
+      return invalid.getParameterValidationResults().stream()
+          .filter(r -> r.getMethodParameter().hasParameterAnnotation(SearchParams.class))
+          .flatMap(r -> r.getResolvableErrors().stream())
+          .map(MessageSourceResolvable::getDefaultMessage)
+          .findFirst()
+          .orElse(null);
+    }
+    return null;
+  }
+
+  /**
+   * The error for a sort such as {@code %s}, or null if the exception is about anything else.
+   *
+   * <p>Spring Data decodes the sort once more, before calling the controller. If it cannot, it throws
+   * a plain {@code IllegalArgumentException}, which only its origin tells apart from a server error.
+   */
+  private static BadRequestException undecodableSort(Exception ex, HttpServletRequest req) {
+    if (!(ex instanceof IllegalArgumentException)
+        || Arrays.stream(ex.getStackTrace())
+            .noneMatch(call -> call.getClassName().equals(SORT_RESOLVER))) {
+      return null;
+    }
+    String sort =
+        req.getParameterMap().values().stream()
+            .flatMap(Arrays::stream)
+            .filter(value -> Objects.equals(decodingError(value), ex.getMessage()))
+            .flatMap(value -> Arrays.stream(value.split(",")))
+            .filter(property -> decodingError(property) != null)
+            .findFirst()
+            .orElse(null);
+    // If the client did not send it, it is a wrong default of the application
+    return sort == null ? null : new BadRequestException("exception.search.invalid-sort", sort);
+  }
+
+  private static String decodingError(String value) {
+    try {
+      UriUtils.decode(value, StandardCharsets.UTF_8);
+      return null;
+    } catch (IllegalArgumentException e) {
+      return e.getMessage();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -266,6 +324,10 @@ public class ExceptionController implements MessageSourceAware {
     HttpStatusCode clientError = clientError(ex);
     if (clientError != null) {
       return clientProblem(ex, clientError, req);
+    }
+    BadRequestException undecodableSort = undecodableSort(ex, req);
+    if (undecodableSort != null) {
+      return handleBadRequest(undecodableSort, req);
     }
     ConflictException brokenKey = brokenKey(ex);
     if (brokenKey != null) {

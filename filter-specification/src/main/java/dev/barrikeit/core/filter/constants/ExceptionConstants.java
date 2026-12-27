@@ -15,4 +15,5 @@ public final class ExceptionConstants {
       "exception.search.invalid-operator";
   public static final String ERROR_INVALID_FILTER = "exception.search.invalid-filter";
   public static final String ERROR_INVALID_SORT = "exception.search.invalid-sort";
+  public static final String ERROR_PAGE_TOO_HIGH = "exception.search.page-too-high";
 }

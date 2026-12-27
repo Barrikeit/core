@@ -21,6 +21,44 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## 2.1.2
+
+A search, sort or page that cannot work answers 400 instead of 500, except in the cases under "As
+before", "Attributes stored as JSON", "Embedded objects" and "Still a 500". Applications need no changes.
+
+- **Wrong values** are refused with every operator, not only `=`: `age:x`, `seen>x`, `unpaged:zz`. So
+  are relations, collections and null characters (`%00`; on H2 they were a 200).
+- **Values that do not fit in the database** are refused too: dates later than it can hold, and
+  decimals with more than 16,383 decimal places on PostgreSQL, or more than 100,000 digits or decimal
+  places on H2. On PostgreSQL, a few of these decimals found nothing before, such as `price=1e-65536`.
+- **More searches work:** `:`, `!`, `>` and `<` on dates, UUIDs, booleans and enums, the `id` of
+  `GenericEntity`, a blank date (it finds nothing), and thousands of conditions at once.
+- **As before:** attributes with an `AttributeConverter`, and values that the application gives already
+  converted, with `setValue` or `with`, are compared as in 2.1.1. Some still answer 500, mostly on
+  PostgreSQL, such as `cents:500` with an own class stored as a number. Only the texts that
+  cannot be the attribute's type, such as a wrong date, are now a 400. A `String` with `@Lob` has not
+  changed either.
+- **Attributes stored as JSON**, whatever their type, are also compared as in 2.1.1, and some of their
+  searches still answer 500, such as `=` on a `List<Integer>`. Others that were a 500, mostly on
+  PostgreSQL, are now a 400.
+- **Embedded objects with a single column** are compared by it as in 2.1.1, and `=` is a 400. If the
+  column is not a text one, `:`, `!`, `>` and `<` still answer 500: on H2, with a value that the column
+  cannot hold; on PostgreSQL, with any value. With more columns, all the operators are a 400.
+- **A list or set in an array column**, without `@ElementCollection`: when its elements are not texts,
+  such as `List<Integer>` or a list of enums, any text is a 400. It was a 500. `List<String>` still
+  compares the whole list with `=`.
+- **An enum stored as text in a varchar column on H2:** a text that is not one of its constants is now a
+  400 with `:`, `!`, `>` and `<`. It was a 200, and still is on PostgreSQL.
+- **Still a 500:** a `String` stored as a number with `@JdbcTypeCode`; on PostgreSQL, a list stored as a
+  BLOB, with `:`, `!` and `=`; and a filter that the application points at a collection inside a
+  relation, such as `parent.tags`, except with `=`.
+- **Pages:** one so high that its first row is beyond 2,147,483,647 is refused, with the new key
+  `exception.search.page-too-high`. Any other page past the end is still a 200 without rows.
+- **A sort that cannot be decoded**, such as `%25s`, is refused like any other wrong sort. The same
+  exception thrown by the application is still a 500.
+- **A search with the wrong format** was already a 400: now its `detail` has the text of
+  `@SearchParams`.
+
 ## 2.1.1
 
 Core no longer sends texts that exist only in Spanish. They are in English or Spanish, by the language

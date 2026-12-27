@@ -19,6 +19,7 @@ import dev.barrikeit.core.util.ReflectionUtil;
 import dev.barrikeit.core.filter.constants.ExceptionConstants;
 import dev.barrikeit.core.filter.constants.UtilConstants;
 import dev.barrikeit.core.exception.BadRequestException;
+import dev.barrikeit.core.exception.UnexpectedException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -54,7 +55,7 @@ public abstract class BaseFilterBuilder<D extends BaseDto, F extends BaseFilter>
       String operator = matcher.group(2);
       String value = matcher.group(3);
       if (key.trim().equalsIgnoreCase(UtilConstants.UNPAGED_PARAMETRO_BUSQUEDA)) {
-        this.unpaged = ObjectUtil.parseBoolean(value);
+        this.unpaged = parseUnpaged(key, value);
         continue;
       }
       with(key, operator, value);
@@ -62,6 +63,18 @@ public abstract class BaseFilterBuilder<D extends BaseDto, F extends BaseFilter>
     F filter = customFilter(filters);
     validateFilter(filter);
     this.page = PageRequest.of(page.getPageNumber(), page.getPageSize(), getSort());
+    // Spring Data counts the rows to skip with an int
+    if (!unpaged && this.page.getOffset() > Integer.MAX_VALUE) {
+      throw new BadRequestException(ExceptionConstants.ERROR_PAGE_TOO_HIGH);
+    }
+  }
+
+  private static boolean parseUnpaged(String key, String value) {
+    try {
+      return ObjectUtil.parseBoolean(value);
+    } catch (UnexpectedException e) {
+      throw new BadRequestException(ExceptionConstants.ERROR_INVALID_FILTER, key);
+    }
   }
 
   /**
@@ -75,6 +88,10 @@ public abstract class BaseFilterBuilder<D extends BaseDto, F extends BaseFilter>
       @NotNull final String key, @NotNull String operator, @NotNull final Object value) {
     if (ObjectUtils.isEmpty(key) || ObjectUtils.isEmpty(value)) {
       return this;
+    }
+    // PostgreSQL refuses this character in any text. Here, it also covers applications' own filters
+    if (value instanceof String text && text.indexOf('\0') >= 0) {
+      throw new BadRequestException(ExceptionConstants.ERROR_INVALID_FILTER, key);
     }
 
     SearchOperation searchOperation = resolveSearchOperation(operator);
