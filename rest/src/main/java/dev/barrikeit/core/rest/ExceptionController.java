@@ -11,7 +11,6 @@ import dev.barrikeit.core.web.filter.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.Locale;
 import lombok.extern.slf4j.Slf4j;
@@ -20,14 +19,12 @@ import org.springframework.beans.ConversionNotSupportedException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.context.MessageSource;
 import org.springframework.context.MessageSourceAware;
-import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.util.StringUtils;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.web.ErrorResponse;
@@ -59,8 +56,6 @@ import org.springframework.web.servlet.support.RequestContextUtils;
 @Slf4j
 @RestControllerAdvice
 public class ExceptionController implements MessageSourceAware {
-
-  private static final MessageSource CORE_TEXTS = coreTexts();
 
   private MessageSource applicationTexts;
 
@@ -305,33 +300,8 @@ public class ExceptionController implements MessageSourceAware {
 
   /** The text for a message that is a key, or null if nobody has one that can be used. */
   private String translate(BaseException ex, HttpServletRequest req) {
-    String key = ex.getMessage();
-    Locale locale = RequestContextUtils.getLocale(req);
-    for (MessageSource texts : new MessageSource[] {applicationTexts, CORE_TEXTS}) {
-      if (texts == null) {
-        continue;
-      }
-      try {
-        String text = texts.getMessage(key, ex.getMessageArgs(), null, locale);
-        // With useCodeAsDefaultMessage, a MessageSource answers the key when it has no text
-        if (StringUtils.hasText(text) && !text.equals(key)) {
-          return text;
-        }
-      } catch (RuntimeException e) {
-        log.warn("The text for {} has a wrong format", key);
-      }
-    }
-    log.warn("There is no text for {}", key);
-    return null;
-  }
-
-  private static MessageSource coreTexts() {
-    ResourceBundleMessageSource texts = new ResourceBundleMessageSource();
-    texts.setBundleClassLoader(ExceptionController.class.getClassLoader());
-    texts.setBasename("dev/barrikeit/core/rest/errors");
-    texts.setDefaultEncoding(StandardCharsets.UTF_8.name());
-    texts.setFallbackToSystemLocale(false); // other languages get English, not the server's
-    return texts;
+    return ClientTexts.translate(
+        applicationTexts, ex.getMessage(), ex.getMessageArgs(), RequestContextUtils.getLocale(req));
   }
 
   // -------------------------------------------------------------------------

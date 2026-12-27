@@ -21,6 +21,22 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## 2.1.1
+
+Core no longer sends texts that exist only in Spanish. They are in English or Spanish, by the language
+of the request, and in English for other languages. Applications need no changes, except those that
+compare these texts.
+
+- **Search errors** (wrong filter, operator, sort field or value) are still a 400 with the name of the
+  wrong field or operator. The exceptions now carry the keys `exception.search.invalid-filter`,
+  `exception.search.invalid-operator` and `exception.search.invalid-sort`, which `ExceptionController`
+  translates. An application that handles `BadRequestException` itself must translate the key, with
+  `getMessageArgs()`: `getFormattedMessage()` returns the key.
+- **Deleting** with the base controllers answers a translated `message`, with the key
+  `response.deleted`.
+- An application changes any of those texts by defining the key in its `MessageSource`.
+- **`@SearchParams`** has a translated text unless the annotation sets its own `message`.
+
 ## 2.1.0
 
 Built on Spring Boot 3.5.16.

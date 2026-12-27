@@ -11,7 +11,8 @@ import java.lang.annotation.Target;
 @Target({ElementType.FIELD, ElementType.PARAMETER})
 @Retention(RetentionPolicy.RUNTIME)
 public @interface SearchParams {
-    String message() default "El parámetro params no tiene el formato correcto.";
+    /** When empty, core's text in the language of the request. */
+    String message() default "";
 
     Class<?>[] groups() default {};
 

@@ -1,5 +1,6 @@
 package dev.barrikeit.core.rest.base;
 
+import dev.barrikeit.core.rest.ClientTexts;
 import dev.barrikeit.core.rest.Response;
 
 import dev.barrikeit.core.springframework.data.entity.GenericCodeEntity;
@@ -58,6 +59,6 @@ public abstract class GenericCodeCrudController<
   @DeleteMapping("/code/{code}")
   public Response<Void> deleteByCode(@PathVariable("code") C code) {
     crudService.deleteByCode(code);
-    return Response.noContent("Eliminado con éxito");
+    return Response.noContent(ClientTexts.forCurrentRequest("response.deleted"));
   }
 }

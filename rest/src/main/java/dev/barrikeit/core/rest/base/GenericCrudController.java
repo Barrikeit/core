@@ -1,5 +1,6 @@
 package dev.barrikeit.core.rest.base;
 
+import dev.barrikeit.core.rest.ClientTexts;
 import dev.barrikeit.core.rest.Response;
 
 import dev.barrikeit.core.springframework.data.entity.GenericEntity;
@@ -67,6 +68,6 @@ public abstract class GenericCrudController<
   @DeleteMapping("/id/{id}")
   public Response<Void> delete(@PathVariable("id") I id) {
     crudService.delete(id);
-    return Response.noContent("Eliminado con éxito");
+    return Response.noContent(ClientTexts.forCurrentRequest("response.deleted"));
   }
 }

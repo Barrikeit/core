@@ -1,5 +1,6 @@
 package dev.barrikeit.core.rest.base;
 
+import dev.barrikeit.core.rest.ClientTexts;
 import dev.barrikeit.core.rest.Response;
 
 import dev.barrikeit.core.springframework.data.entity.BaseEntity;
@@ -58,6 +59,6 @@ public abstract class CrudBaseController<
    */
   public Response<Void> delete(I id) {
     crudService.delete(id);
-    return Response.noContent("Eliminado con éxito");
+    return Response.noContent(ClientTexts.forCurrentRequest("response.deleted"));
   }
 }
