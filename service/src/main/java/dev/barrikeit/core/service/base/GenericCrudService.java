@@ -31,12 +31,15 @@ public abstract class GenericCrudService<
     this.mapper = mapper;
   }
 
+  /**
+   * Creates a row, and never changes an existing one: an id that already exists is a {@code
+   * ConflictException}, and one that the client cannot choose, a {@code BadRequestException}. To save
+   * an entity that may already exist, use {@code save(entity)}.
+   */
   @Override
   @Transactional
   public D save(D dto) {
-    E entity = mapper.toEntity(dto);
-    entity = repository.save(entity);
-    return mapper.toDto(entity);
+    return mapper.toDto(insert(mapper.toEntity(dto)));
   }
 
   @Override

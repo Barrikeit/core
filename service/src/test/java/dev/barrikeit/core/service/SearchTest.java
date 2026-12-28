@@ -75,6 +75,28 @@ class SearchTest {
   }
 
   @Test
+  void wildcardsAreOrdinaryCharacters() {
+    Team underscore = new Team();
+    underscore.setCode("R_D");
+    teams.save(underscore);
+    person("50%", 60, null);
+    person("a_b", 61, null);
+    person("c#d", 62, null);
+    person("e\\f", 63, null);
+    person("Eva", 64, underscore);
+    assertThat(names("name:%")).containsExactly("50%");
+    assertThat(names("name:_")).containsExactly("a_b");
+    assertThat(names("name:A_B")).containsExactly("a_b");
+    assertThat(names("name:#")).containsExactly("c#d");
+    assertThat(names("name:\\")).containsExactly("e\\f");
+    assertThat(names("name:5%")).isEmpty();
+    assertThat(names("name!%"))
+        .containsExactly("Ana", "Luis", "ana", "Mariana", "a_b", "c#d", "e\\f", "Eva");
+    assertThat(names("team:r_d")).containsExactly("Eva");
+    assertThat(names("team:%")).isEmpty();
+  }
+
+  @Test
   void exactWorksOnOtherTypes() {
     assertThat(names("age=5")).containsExactly("Ana");
     assertThat(names("active=true")).containsExactly("Ana");

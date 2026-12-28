@@ -5,10 +5,12 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAccessor;
 import java.util.Date;
 
 public final class TimeUtil {
@@ -19,6 +21,8 @@ public final class TimeUtil {
   public static final String PATTERN_DATE_DOWNLOAD = "yyyyMMdd";
   public static final String PATTERN_DATE_TIME_DOWNLOAD = "yyyyMMdd_HHmmss";
 
+  public static final String PATTERN_LOCAL_DATE_TIME = "yyyy-MM-dd['T'HH:mm[:ss][XXX]]";
+  public static final String PATTERN_LOCAL_TIME = "HH:mm[:ss]";
   private static ZoneId ZONE = ZoneId.of(System.getProperty("user.timezone", "UTC"));
 
   private TimeUtil() {
@@ -100,6 +104,28 @@ public final class TimeUtil {
       } catch (DateTimeParseException ex) {
         throw new UnexpectedException("Invalid date/time format: %s", value);
       }
+    }
+  }
+
+  /** With only a date, the start of that day. An offset is accepted, but the time does not change. */
+  public static LocalDateTime parseLocalDateTime(String value) {
+    if (value == null || value.isBlank()) return null;
+    try {
+      TemporalAccessor parsed =
+          DateTimeFormatter.ofPattern(PATTERN_LOCAL_DATE_TIME)
+              .parseBest(value, LocalDateTime::from, LocalDate::from);
+      return parsed instanceof LocalDate date ? date.atStartOfDay() : (LocalDateTime) parsed;
+    } catch (DateTimeParseException e) {
+      throw new UnexpectedException("Invalid date/time format: %s", value);
+    }
+  }
+
+  public static LocalTime parseLocalTime(String value) {
+    if (value == null || value.isBlank()) return null;
+    try {
+      return LocalTime.parse(value, DateTimeFormatter.ofPattern(PATTERN_LOCAL_TIME));
+    } catch (DateTimeParseException e) {
+      throw new UnexpectedException("Invalid time format: %s", value);
     }
   }
 

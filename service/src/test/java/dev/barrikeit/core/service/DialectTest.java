@@ -52,6 +52,16 @@ class DialectTest {
   }
 
   @Test
+  void wildcardsAreEscapedForEachDatabase() {
+    assertThat(query("PostgreSQL", "name:5%_#\\")).contains("'%5#%#_##\\%'").contains("escape '#'");
+    // unaccent makes them ordinary ones, after they are escaped
+    assertThat(query("PostgreSQL", "name:\uFF05\uFF3F\uFF03"))
+        .contains("'%#\uFF05#\uFF3F#\uFF03%'");
+    assertThat(query("MySQL", "name:5%\uFF05\\")).contains("like '%5#%\uFF05\\\\%' escape '#'");
+    assertThat(query("MySQL", "team:5%")).contains("escape '#'");
+  }
+
+  @Test
   void exactMatchesAreCaseSensitiveOnMySqlToo() {
     assertThat(query("PostgreSQL", "name=Ana")).contains("where p1_0.name=?");
     assertThat(query("MySQL", "name=Ana"))

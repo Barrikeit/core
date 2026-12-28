@@ -20,6 +20,7 @@ import dev.barrikeit.core.filter.constants.ExceptionConstants;
 import dev.barrikeit.core.filter.constants.UtilConstants;
 import dev.barrikeit.core.exception.BadRequestException;
 import dev.barrikeit.core.exception.UnexpectedException;
+import org.springframework.core.GenericTypeResolver;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -135,7 +136,8 @@ public abstract class BaseFilterBuilder<D extends BaseDto, F extends BaseFilter>
 
     List<String> sortableFields =
         ReflectionUtil.getFieldsWithAnnotation(
-                ReflectionUtil.getParameterizedTypeClass(this.getClass(), 1), OrderColumn.class)
+                GenericTypeResolver.resolveTypeArguments(getClass(), BaseFilterBuilder.class)[1],
+                OrderColumn.class)
             .stream()
             .map(Field::getName)
             .toList();

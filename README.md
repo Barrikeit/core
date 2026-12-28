@@ -21,6 +21,56 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## 2.3.0
+
+### Searches, create and update, and validation texts
+
+No application needs changes unless it relied on something described here.
+
+**Create and update**, with `GenericCrudController`, `GenericCodeCrudController` and their services:
+
+- **PUT validates its body** like POST: a body that breaks a constraint of its DTO is now a 400. This also
+  applies to a method that overrides `update` or `updateByCode` without repeating `@Valid`.
+- **`save(dto)` only creates**, so a POST never changes an existing row. An id that already exists is a 409
+  (`exception.data.duplicate`). Any other id is a 400 when the database generates it, as `GenericEntity`
+  declares, with the new key `exception.data.generated-id`. It was a 500.
+- **An id that the client chooses** still works if the entity's mapping has no generator. Of two simultaneous
+  creates with the same id, one gets a 409.
+- **A code that already exists** is still a 409, because of the unique constraint of its column.
+- **`save(entity)` has not changed.** An application that used `save(dto)` to change existing rows needs
+  `update(id, dto)` or `save(entity)`.
+
+**Text searches:** `%`, `_` and `\` are ordinary characters in `:` and `!`, also in relations. Before,
+`name:_` found every row that had a name. The queries now have `escape '#'`.
+
+**Dates and times:** `LocalDateTime`, `ZonedDateTime`, `Instant` and `LocalTime` can be searched. Any value
+for them was a 400. These are the formats, without fractions of a second:
+
+| Attribute | Formats |
+|-----------|---------|
+| `OffsetDateTime`, `ZonedDateTime`, `Instant` | `2026-01-31T10:00:00Z`, `2026-01-31T10:00:00+02:00`, `2026-01-31` |
+| `LocalDateTime` | `2026-01-31T10:00:00`, `2026-01-31T10:00`, `2026-01-31` |
+| `LocalDate` | `2026-01-31`, or a date and time with its offset, whose time is ignored |
+| `LocalTime` | `10:00:00`, `10:00` |
+
+- `:` and `=` find the same moment, `!` the others, and `>` and `<` include the moment itself.
+- A date without a time is the start of that day. For the types in the first row, it is that of the time zone
+  of `TimeUtil`: the one of the server, unless the application calls `TimeUtil.setZone`.
+- With an offset, the types in the first row compare the instant. `LocalDateTime` ignores the offset and uses
+  the date and time as they are written.
+- In a URL, write `+` as `%2B`.
+- Any other text, or a date that the database cannot hold, is a 400. A blank one finds nothing.
+- Attributes with an `AttributeConverter` are compared as before.
+
+**Inherited searches:** a service that extends another search service, or a filter builder that extends
+another builder, can search and sort. It was a 500.
+
+**Texts of `@Password`, `@Alphanumeric` and `@SafeInput`:** the `validation` module has them in English and
+Spanish. Before, clients got the key, such as `{validation.password.invalid}`, unless the application had the
+text. Those in the application's `ValidationMessages` still win. A request in another language gets the text in
+the server's language, or in English if there is none. With `RequestLocaleResolver`, it gets the
+application's default language.
+
 ## 2.2.0
 
 Code that applications used to copy from each other is now here. Nothing is switched on by itself, so

@@ -15,6 +15,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.util.Arrays;
@@ -23,8 +24,10 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -59,7 +62,24 @@ public class FilterSpecification<E> implements Specification<E> {
 
   private static final int H2_DIGITS = 100_000;
   private static final int POSTGRESQL_DECIMALS = 16_383;
+
+  /**
+   * Not a backslash, which MySQL also treats as special in a literal, nor {@code !}, which unaccent
+   * writes twice for some characters.
+   */
+  protected static final char ESCAPE = '#';
+
+  private static final Pattern WILDCARDS = Pattern.compile("[#%_]");
+
+  /** Also the wide and small ones, which unaccent turns into the ordinary ones. */
+  private static final Pattern WILDCARDS_FOR_UNACCENT =
+      Pattern.compile("[#%_\\uFF03\\uFE5F\\uFF05\\uFE6A\\uFF3F]");
+
   private static final Instant LAST_DAY = LocalDate.MAX.atStartOfDay().toInstant(UTC);
+
+  /** Unlike the other dates, with an {@code AttributeConverter} they are still compared as in 2.1.1. */
+  private static final Set<Class<?>> OTHER_TIMES =
+      Set.of(LocalDateTime.class, ZonedDateTime.class, Instant.class, LocalTime.class);
 
   private final SearchCriteria searchCriteria;
 
@@ -94,7 +114,7 @@ public class FilterSpecification<E> implements Specification<E> {
   private Predicate equalityPredicate(Root<E> root, CriteriaBuilder criteriaBuilder) {
     if (root.get(this.searchCriteria.getKey()).getJavaType() == String.class) {
       return criteriaBuilder.like(
-          searchedText(root, criteriaBuilder), searchedValue(criteriaBuilder));
+          searchedText(root, criteriaBuilder), searchedValue(criteriaBuilder), ESCAPE);
     }
     Path<?> attribute = root.get(this.searchCriteria.getKey());
     Function<Object, Predicate> comparison = value -> criteriaBuilder.equal(attribute, value);
@@ -106,7 +126,7 @@ public class FilterSpecification<E> implements Specification<E> {
   private Predicate negationPredicate(Root<E> root, CriteriaBuilder criteriaBuilder) {
     if (root.get(this.searchCriteria.getKey()).getJavaType() == String.class) {
       return criteriaBuilder.notLike(
-          searchedText(root, criteriaBuilder), searchedValue(criteriaBuilder));
+          searchedText(root, criteriaBuilder), searchedValue(criteriaBuilder), ESCAPE);
     }
     Path<?> attribute = root.get(this.searchCriteria.getKey());
     Function<Object, Predicate> comparison = value -> criteriaBuilder.notEqual(attribute, value);
@@ -122,7 +142,18 @@ public class FilterSpecification<E> implements Specification<E> {
 
   private Expression<String> searchedValue(CriteriaBuilder criteriaBuilder) {
     String value = this.searchCriteria.getValue().toString().toLowerCase(Locale.ROOT);
-    return unaccent(criteriaBuilder.literal("%" + value + "%"), criteriaBuilder);
+    Pattern wildcards =
+        dialect(criteriaBuilder) instanceof PostgreSQLDialect ? WILDCARDS_FOR_UNACCENT : WILDCARDS;
+    return unaccent(criteriaBuilder.literal(containing(value, wildcards)), criteriaBuilder);
+  }
+
+  /** The pattern of the texts that contain this one. It must be compared with {@link #ESCAPE}. */
+  protected static String containing(String text) {
+    return containing(text, WILDCARDS);
+  }
+
+  private static String containing(String text, Pattern wildcards) {
+    return "%" + wildcards.matcher(text).replaceAll(ESCAPE + "$0") + "%";
   }
 
   /** Only PostgreSQL has {@code unaccent}, in an extension that the database must have installed. */
@@ -272,11 +303,38 @@ public class FilterSpecification<E> implements Specification<E> {
   /** The text, as the type of the plain attribute; if it cannot be one, a 400. */
   private Object plainValue(Path<?> attribute, CriteriaBuilder criteriaBuilder) {
     checkComparable(attribute);
-    Object value = attributeValue(attributeType(attribute));
+    Class<?> type = attributeType(attribute);
+    Object value = OTHER_TIMES.contains(type) ? timeValue(type) : attributeValue(type);
     if (!fitsInDatabase(value, dialect(criteriaBuilder)) || hasWrongElements(attribute, value)) {
       throw invalidValue();
     }
     return value;
+  }
+
+  /** One of {@link #OTHER_TIMES}. Null, which finds nothing, if the text is blank. */
+  private Object timeValue(Class<?> type) {
+    String text = this.searchCriteria.getValue().toString();
+    try {
+      if (type == LocalTime.class) {
+        return TimeUtil.parseLocalTime(text);
+      }
+      if (type == LocalDateTime.class) {
+        return TimeUtil.parseLocalDateTime(text);
+      }
+      OffsetDateTime time = TimeUtil.parseOffsetDateTime(text);
+      if (time == null) {
+        return null;
+      }
+      if (type == ZonedDateTime.class) {
+        return time.toZonedDateTime();
+      }
+      if (time.toInstant().isAfter(LAST_DAY)) {
+        throw invalidValue(); // Hibernate could not convert it to a date in UTC
+      }
+      return time.toInstant();
+    } catch (UnexpectedException e) {
+      throw invalidValue();
+    }
   }
 
   /**
@@ -461,7 +519,7 @@ public class FilterSpecification<E> implements Specification<E> {
   private Predicate compareInOrder(
       Path<?> attribute, CriteriaBuilder criteriaBuilder, Function<Object, Predicate> comparison) {
     Class<?> type = attribute.getJavaType();
-    return type == OffsetDateTime.class || type == LocalDate.class
+    return type == OffsetDateTime.class || type == LocalDate.class || OTHER_TIMES.contains(type)
         ? comparison.apply(plainValue(attribute, criteriaBuilder))
         : compare(attribute, criteriaBuilder, comparison);
   }

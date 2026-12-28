@@ -55,7 +55,7 @@ public abstract class GenericCrudController<
    * @return a response entity containing the updated DTO.
    */
   @PutMapping("/id/{id}/update")
-  public Response<D> update(@PathVariable("id") I id, @RequestBody D dto) {
+  public Response<D> update(@PathVariable("id") I id, @Valid @RequestBody D dto) {
     return Response.ok(crudService.update(id, dto));
   }
 

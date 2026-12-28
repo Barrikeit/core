@@ -33,7 +33,7 @@ public interface GenericCrudApi<I extends Serializable, D extends BaseDto> {
       description = "Updated",
       content = @Content(schema = @Schema(implementation = Object.class)))
   @PutMapping("/id/{id}/update")
-  Response<D> update(@PathVariable("id") I id, @RequestBody D dto);
+  Response<D> update(@PathVariable("id") I id, @Valid @RequestBody D dto);
 
   @Operation(summary = "Delete a resource by id")
   @ApiResponse(responseCode = "200", description = "Deleted")

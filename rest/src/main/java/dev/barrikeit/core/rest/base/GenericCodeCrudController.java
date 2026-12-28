@@ -6,6 +6,7 @@ import dev.barrikeit.core.rest.Response;
 import dev.barrikeit.core.springframework.data.entity.GenericCodeEntity;
 import dev.barrikeit.core.service.base.GenericCodeCrudService;
 import dev.barrikeit.core.data.dto.BaseDto;
+import jakarta.validation.Valid;
 import java.io.Serializable;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -46,7 +47,7 @@ public abstract class GenericCodeCrudController<
    * @return a response entity containing the updated DTO.
    */
   @PutMapping("/code/{code}/update")
-  public Response<D> updateByCode(@PathVariable("code") C code, @RequestBody D dto) {
+  public Response<D> updateByCode(@PathVariable("code") C code, @Valid @RequestBody D dto) {
     return Response.ok(crudService.updateByCode(code, dto));
   }
 

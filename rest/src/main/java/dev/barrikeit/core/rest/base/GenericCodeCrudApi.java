@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import java.io.Serializable;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,7 +24,7 @@ public interface GenericCodeCrudApi<C extends Serializable, D extends BaseDto> {
       description = "Updated",
       content = @Content(schema = @Schema(implementation = Object.class)))
   @PutMapping("/code/{code}/update")
-  Response<D> updateByCode(@PathVariable("code") C code, @RequestBody D dto);
+  Response<D> updateByCode(@PathVariable("code") C code, @Valid @RequestBody D dto);
 
   @Operation(summary = "Delete a resource by code")
   @ApiResponse(responseCode = "200", description = "Deleted")

@@ -8,6 +8,7 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -27,6 +28,7 @@ import dev.barrikeit.core.filter.constants.ExceptionConstants;
 import dev.barrikeit.core.exception.BadRequestException;
 import dev.barrikeit.core.exception.NoSuchMethodException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.GenericTypeResolver;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -95,7 +97,8 @@ public class FilterBaseService<
 
         return criteriaBuilder.like(
             criteriaBuilder.lower(textOf(join.get(parts[1]), criteriaBuilder)),
-            "%" + attributeValue.toLowerCase() + "%");
+            containing(attributeValue.toLowerCase()),
+            ESCAPE);
       }
     };
   }
@@ -163,11 +166,13 @@ public class FilterBaseService<
       return null;
     }
 
+    List<Field> fields =
+        ReflectionUtil.getFields(
+            GenericTypeResolver.resolveTypeArguments(getClass(), FilterBaseService.class)[0]);
+
     // Se recorren los filtros y se añaden las especificaciones correspondientes
     for (SearchCriteria param : filterBuilder.getFilters()) {
-      if (ReflectionUtil.getFields(ReflectionUtil.getParameterizedTypeClass(this.getClass(), 0))
-          .stream()
-          .noneMatch(f -> param.getKey().startsWith(f.getName()))) {
+      if (fields.stream().noneMatch(f -> param.getKey().startsWith(f.getName()))) {
         throw new BadRequestException(ExceptionConstants.ERROR_INVALID_FILTER, param.getKey());
       }
 
