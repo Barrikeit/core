@@ -21,6 +21,151 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## Modules
+
+Each module is a dependency `dev.barrikeit:<module>`. Import the pom `dev.barrikeit:core`, with `type` `pom` and
+`scope` `import`, in `dependencyManagement`, to give them all the same version. A module brings along the ones in its
+last column, and those bring theirs.
+
+| Module | What it is for | When to add it | Brings along |
+|--------|----------------|----------------|--------------|
+| `exception` | The exceptions of core, such as `NotFoundException`, with a text or a key to translate | Comes with all the others | Nothing |
+| `runtime` | Reads YAML and `.properties` files without Spring: `ConfigSource` | Programs without Spring | `exception` |
+| `logger` | Sets up `java.util.logging` from `logger.yaml`: `LoggerConfig` | To use this log and not Logback | `exception`, `runtime` |
+| `database-api` | Entities, JDBC repositories and Hikari connection pools, without Spring | Programs without Spring | `exception`, `runtime`, `logger`, HikariCP |
+| `database-h2` | `H2PoolConfig`, a pool for H2, in memory or in a file | Programs without Spring that use H2 | `database-api`, but not the driver |
+| `database-mysql` | `MySqlPoolConfig`, a pool for MySQL | The same, with MySQL | `database-api`, but not the driver |
+| `database-postgresql` | `PostgreSqlPoolConfig`, a pool for PostgreSQL | The same, with PostgreSQL | `database-api`, but not the driver |
+| `database-spring-api` | Base JPA entities and Spring Data repositories | Entities of core without its services | `exception`, `logger`, `database-api`, but not Spring Data or Hibernate |
+| `mapper` | `BaseDto`, and `BaseMapper` for MapStruct | DTOs without the services | `database-api`, but not MapStruct |
+| `utils` | Dates, files, reflection, random values and `VerificationCode` | Only for these classes | `exception`, `logger`, `database-api`, `mapper` |
+| `validation` | `@Password`, `@Alphanumeric`, `@SafeInput` and `@Sanitize` for the DTOs | DTOs that use them | `exception`, Jackson 3, but not a validator |
+| `web` | Correlation ID, badly encoded parameters, JSON over HTTP and the language of each request | A web application without the base controllers | `exception`, `utils`, Spring MVC |
+| `filter-specification` | Searches such as `name:ana;age>18`, as JPA specifications, and `@SearchParams` | Searches without the base services | `exception`, `utils`, `mapper`, Spring Data JPA, Bean Validation |
+| `service` | Base services: read, create, update, delete and search | Services without REST | `filter-specification`, `database-spring-api`, `mapper`, `exception`, `utils`, Spring Data JPA |
+| `rest` | Base controllers, `Response`, the errors, method tracing and server status | A REST application without core's login | `service`, `web`, `exception`, `utils`, Spring MVC, Bean Validation, springdoc, AspectJ (`aspectjweaver`) |
+| `security` | JWT login, sessions, permissions, CORS, rate limit and STOMP security | An application with login | `rest`, `validation`, `database-spring-api`, `exception`, `utils`, Spring Security, Spring MVC, Spring Data JPA, AspectJ, jjwt, Bucket4j |
+
+What an application adds:
+
+- **REST, such as `generic-boot`:** `security`, which already brings all it needs from core. `generic-boot` also names
+  `rest`, `validation` and `logger`, because it uses their classes directly.
+- **WebSocket, such as `generic-boot-ws`:** `security` too, with `validation` and `logger` named for the same reason.
+  It also needs `spring-boot-starter-websocket` and `spring-security-messaging`, which `security` does not bring.
+- **Both** add the driver of their database and MapStruct with its annotation processor. They don't need
+  `database-h2`, `database-mysql` or `database-postgresql`: Spring Boot creates the pool.
+- **To use `logger`**, also add `org.slf4j:slf4j-jdk14`, exclude `spring-boot-starter-logging` from the starters,
+  also from those that come through core, and call `LoggerConfig.configure()` in `main`, before
+  `SpringApplication.run`.
+
+Spring finds most of core's classes by the component scan. An application whose main class is in the package
+`dev.barrikeit` needs nothing else. Any other must add `dev.barrikeit.core` to its `scanBasePackages`, and with
+`security` also `dev.barrikeit.core.security.data.entity` to `@EntityScan` and
+`dev.barrikeit.core.security.data.repository` to `@EnableJpaRepositories`, next to its own packages. The sessions are
+in the table `user_sessions`, which the application creates.
+
+## Settings
+
+### Security
+
+These go in the `application.yaml` of an application with the module `security`. The application does not start with
+a key under `security` that is not in this table, or with a value outside the ranges that say "checked".
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `security.enabled` | boolean | None: security is on | `false` turns it off, as explained below |
+| `security.max-concurrent-sessions` | integer | None: no limit | Sessions that a user can have open. At the limit, a login ends the oldest. At least 1, checked |
+| `security.jwt.issuer` | text | **Required** | Who issues the tokens. Those of any other are refused. Not blank, checked |
+| `security.jwt.secret` | text | **Required** | What the tokens are signed with. At least 32 characters, checked |
+| `security.jwt.expiration` | integer, in seconds | **Required** | How long an access token lasts. At least 1, checked |
+| `security.jwt.expiration-refresh` | integer, in seconds | **Required** | How long a refresh token lasts, and so the session. At least 1, checked |
+| `security.cors.enabled` | boolean | None: the same as `false` | Without `true`, every cross-origin request is refused |
+| `security.cors.allowed.origins` | text, separated by commas | None: no origin is allowed | Allowed origins. They can be patterns, such as `https://*.example.com`, except with `SecurityConfiguration` |
+| `security.cors.allowed.methods` | text, separated by commas | `GET` and `HEAD` | Allowed methods |
+| `security.cors.allowed.headers` | text, separated by commas | None | Headers that a request can send. Without `Authorization` and `Content-Type`, a browser on another origin cannot send a token or JSON |
+| `security.cors.path.pattern` | text | `/**` | Paths with these CORS rules |
+| `security.app-validator-filter.app-header-name-validation-filter` | boolean | None: the same as `false` | `true` demands a header with the name of the application |
+| `security.app-validator-filter.app-header-name` | text | None | Name of that header |
+| `security.app-validator-filter.app-self-name` | text | None | Value that it must have |
+| `security.app-validator-filter.app-security-name` | text | None | Accepted, but core does not use it |
+| `security.rate-limit.enabled` | boolean | `true` | Limits the requests of each address to the login, registration and refresh |
+| `security.rate-limit.capacity` | integer | `5` | Requests that an address can make at once |
+| `security.rate-limit.refill-tokens` | integer | `5` | Requests that it gets back in each period |
+| `security.rate-limit.refill-period-minutes` | integer, in minutes | `1` | Length of the period |
+| `security.rate-limit.trusted-proxies` | list | Empty: `X-Forwarded-For` is ignored | Addresses or CIDR ranges of the reverse proxies. Behind one, set it, or all its users share one allowance |
+| `security.websocket.topics` | list | Empty: only `/user/queue/**` | Other destinations that clients can subscribe to. Ant patterns work |
+| `security.websocket.session-check-interval` | duration | `30s` | How often the open sockets are checked for ended sessions. A plain number is in seconds. At least 100 ms, checked |
+
+- **The four `jwt` settings** are also required in a WebSocket application. A wrong secret is not printed in the error.
+- **The header with the name of the application:** if it is demanded, set its name and its value. The startup does not
+  check them, and without them requests are refused. Over STOMP the check works by itself. Over HTTP, the application
+  has to add `AppHeaderValidatorFilter` to its security configuration.
+- **The rate limit** belongs to `SecurityConfiguration`. An application with a security configuration of its own has to
+  add `RateLimitingFilter`, as `generic-boot` does, and `WebSocketSecurityConfiguration` has no rate limit. The startup
+  does not check these numbers: use positive ones.
+
+With `security.enabled=false`, every request is accepted without a login, there is no CSRF protection, STOMP messages
+are not checked and the log has a warning. The `jwt` settings can be missing, but without them no token can be issued or
+read. The other checks, also the one of unknown keys, stay. An application's own security configuration has to be off
+too: put `@ConditionalOnProperty(name = "security.enabled", havingValue = "true", matchIfMissing = true)` on it, also
+if it extends one of core's. Use it only for development, for tests, or behind something else that checks the requests.
+
+### Searches and time zone
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `core.search.unpaged-limit` | integer | `1000` | Rows that a search with `unpaged:true` returns at most. At least 1, checked when a search service is created |
+| `user.timezone` | time zone, such as `Europe/Madrid` | The zone of the server | The zone of `TimeUtil` |
+
+`user.timezone` is a Java system property, set with `-Duser.timezone=...` and not in `application.yaml`. If nobody
+sets it, Java fills it in with the zone of the server. It is read once, when `TimeUtil` is first used: in a program
+without Spring that has not used any date before, it is still empty then, and the zone is `UTC`. `TimeUtil.setZone`
+changes it from the code.
+
+### Log
+
+`LoggerConfig.configure()` reads these from `logger.yml`, `logger.yaml` or `logger.properties`, the first that exists.
+It looks in the classpath, and then in the working directory and its `src/main/resources`. The file is not Spring's: it
+has no profiles or `${...}`, and `application.yaml` does not change it. All are optional.
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `logging.level` | level | `INFO` | For the packages without a level of their own |
+| `logging.levels.<package>` | level | None: `logging.level` | For a package and those inside it |
+| `logging.console` | boolean | `true` | Writes in the console, with colors |
+| `logging.file.enabled` | boolean | `false` | Writes in files too |
+| `logging.file.path` | text | `logs` | Folder, created if missing. A relative one starts at the working directory |
+| `logging.file.name` | text | `application` | Start of the name: `application-0.log` is the current file |
+| `logging.file.max-size-mb` | integer | `200` | Size at which another file starts, 2047 at most |
+| `logging.file.max-files` | integer | `30` | Files that are kept. Less than 1 is 1 |
+| `logging.format.date` | date pattern | `yyyy-MM-dd HH:mm:ss.SSS` | Date of each line. A wrong pattern is ignored |
+| `logging.format.logger.width` | integer | `40` | Minimum width of the logger's name, from 1 |
+
+The levels are `OFF`, `ERROR` (or `FATAL`), `WARN` (or `WARNING`), `INFO`, `DEBUG`, `TRACE` and `ALL`. Any other text is
+`INFO`. If several libraries have the same file, their settings are joined and the first one in the classpath wins.
+
+### Files read with `runtime`
+
+The `runtime` module has no settings of its own. `ConfigSource` reads the file that the program asks for, and its YAML
+is a simple one: keys inside keys, with a value on the same line, and no lists.
+
+`HikariPoolConfig.from(config)`, in `database-api`, takes a pool from one of those files. It is for programs without
+Spring. `datasource` can be another prefix, given as the second argument.
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `datasource.url` | text | **Required** | JDBC address |
+| `datasource.username` | text | **Required** | User |
+| `datasource.password` | text | **Required** | Password |
+| `datasource.driver-class-name` | text | None: core sets no driver | Class of the driver |
+| `datasource.hikari.pool-name` | text | `HikariPool` | Name of the pool |
+| `datasource.hikari.auto-commit` | boolean | `false` | Commits after each statement |
+| `datasource.hikari.minimum-idle` | integer | `2` | Free connections that are kept |
+| `datasource.hikari.maximum-pool-size` | integer | `10` | Connections at most |
+| `datasource.hikari.connection-timeout` | integer, in ms | `30000` | Wait for a connection |
+| `datasource.hikari.idle-timeout` | integer, in ms | `600000` | Time that a free connection is kept |
+| `datasource.hikari.max-lifetime` | integer, in ms | `1800000` | Life of a connection |
+
 ## 3.0.0
 
 For Spring Boot 4.2. Every application that uses core has to move with it: 3.0.0 does not work on Spring
@@ -67,10 +212,10 @@ What is different, and cannot or should not be avoided:
   is still UTF-8.
 - **STOMP**: an emoji is sent as it is and not as `\ud83d\ude00`, which is the same text for a JSON reader. A
   message with a repeated field is accepted, and the last value counts. Before, it was refused.
-- **Entities that declare their own `@Id` or `@GeneratedValue`** on top of the one in `GenericEntity` do not let the
-  application start. In 2.3.0 some of them started and could be read. Saving them failed, unless Bean Validation
-  was off. Remove the entity's own `@Id` and `@GeneratedValue`, or do not extend `GenericEntity`. The rule is
-  Hibernate 7's own: it refuses such an entity without core too.
+- **Entities that declare `id` again with both `@Id` and `@GeneratedValue`**, on top of the one in `GenericEntity`, do
+  not let the application start. With only one of the two, it starts. In 2.3.0 some of them started and could be read.
+  Saving them failed, unless Bean Validation was off. Remove the entity's own `id`, or do not extend `GenericEntity`.
+  The rule is Hibernate 7's own: it refuses such an entity without core too.
 - **Log at the start**: Hibernate warns twice, and not once, of each sequence whose increment is not the one of the
   entity (HHH090205, before HHH000116), and springdoc warns that its addresses are open.
 - **MariaDB**: Hibernate writes some searches in JSON columns with other SQL. They have not been tried on a real
@@ -82,7 +227,8 @@ What is different, and cannot or should not be avoided:
   - `HEAD` sends `Content-Length`, `OPTIONS` sends an empty `Accept-Query`, and successful JSON answers have
     `Content-Length` and are not chunked.
   - `/actuator/health` with details: `groups` comes after `components`, and `ssl` has a new `expiringChains`.
-  - `/actuator/metrics`: `http.server.requests.active` is gone, so check the dashboards that use it.
+  - `/actuator/metrics`: `http.server.requests.active` is gone, so check the dashboards that use it. To get it back,
+    set `management.metrics.observations.include-active-long-task-timer` to `true`.
     `jvm.classes.loaded.count` and `jvm.memory.used_after_last_gc` are new, and the `uri` tags of the Swagger
     addresses differ.
   - The OpenAPI document: errors are `application/problem+json`, there are new `required` lists and
