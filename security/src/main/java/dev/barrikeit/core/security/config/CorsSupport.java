@@ -6,8 +6,18 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-/** Turns {@code security.cors} into Spring's CORS configuration, for both base classes. */
-final class CorsSupport {
+/**
+ * Turns {@code security.cors} into Spring's CORS configuration. Both base classes use it, and so can
+ * an application with a security configuration of its own:
+ *
+ * <pre>
+ * {@literal @}Bean
+ * public CorsConfigurationSource corsConfigurationSource() {
+ *     return CorsSupport.source(securityProperties.getCors(), true);
+ * }
+ * </pre>
+ */
+public final class CorsSupport {
 
   private static final String EVERYWHERE = "/**";
 
@@ -15,8 +25,14 @@ final class CorsSupport {
     throw new IllegalStateException("CorsSupport class");
   }
 
-  /** Without {@code security.cors.enabled=true}, every cross-origin request is refused. */
-  static CorsConfigurationSource source(
+  /**
+   * Without {@code security.cors.enabled=true}, every cross-origin request is refused.
+   *
+   * @param cors the settings; null is the same as disabled
+   * @param credentials whether browsers may send cookies and read the answers to those requests. The
+   *     origins can then be patterns, such as {@code https://*.example.com}
+   */
+  public static CorsConfigurationSource source(
       SecurityProperties.CorsProperties cors, boolean credentials) {
     CorsConfiguration configuration = new CorsConfiguration(); // allows no origin
     String pattern = EVERYWHERE;

@@ -3,6 +3,7 @@ package dev.barrikeit.core.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import dev.barrikeit.core.security.config.CorsSupport;
 import dev.barrikeit.core.security.config.SecurityConfiguration;
 import dev.barrikeit.core.security.config.SecurityExceptionHandler;
 import dev.barrikeit.core.security.config.SecurityProperties;
@@ -13,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 class CorsTest {
 
@@ -103,6 +105,54 @@ class CorsTest {
         assertThat(configuration.checkOrigin("http://three.example")).isNull();
       }
     }
+  }
+
+  @Test
+  void anApplicationCanAllowCredentialsAndOriginPatterns() {
+    var allowed = new SecurityProperties.CorsProperties.Allowed();
+    allowed.setOrigins("https://*.example.com , http://localhost:4200,");
+    allowed.setMethods("GET, PUT");
+    allowed.setHeaders("x-one,x-two");
+    var path = new SecurityProperties.CorsProperties.Path();
+    path.setPattern("/api/**");
+    var cors = new SecurityProperties.CorsProperties();
+    cors.setEnabled(true);
+    cors.setAllowed(allowed);
+    cors.setPath(path);
+
+    CorsConfiguration configuration = configuration(CorsSupport.source(cors, true), "/api/x");
+
+    assertThat(configuration.getAllowCredentials()).isTrue();
+    assertThat(configuration.checkOrigin("https://one.example.com"))
+        .isEqualTo("https://one.example.com");
+    assertThat(configuration.checkOrigin("http://localhost:4200")).isNotNull();
+    assertThat(configuration.checkOrigin("https://other.test")).isNull();
+    assertThat(configuration.getAllowedMethods()).containsExactly("GET", "PUT");
+    assertThat(configuration.getAllowedHeaders()).containsExactly("x-one", "x-two");
+    assertThat(configuration(CorsSupport.source(cors, true), "/other")).isNull();
+  }
+
+  @Test
+  void missingSettingsRefuseEveryOriginInsteadOfFailing() {
+    var enabled = new SecurityProperties.CorsProperties();
+    enabled.setEnabled(true);
+    var withoutOrigins = new SecurityProperties.CorsProperties();
+    withoutOrigins.setEnabled(true);
+    withoutOrigins.setAllowed(new SecurityProperties.CorsProperties.Allowed());
+
+    for (var cors :
+        new SecurityProperties.CorsProperties[] {
+          null, new SecurityProperties.CorsProperties(), enabled, withoutOrigins
+        }) {
+      assertThat(
+              configuration(CorsSupport.source(cors, true), "/x").checkOrigin("http://one.example"))
+          .isNull();
+    }
+  }
+
+  private static CorsConfiguration configuration(CorsConfigurationSource source, String path) {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+    return ((UrlBasedCorsConfigurationSource) source).getCorsConfiguration(request);
   }
 
   private static class Rest extends SecurityConfiguration {

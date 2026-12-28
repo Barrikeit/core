@@ -9,7 +9,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.CorsConfigurationSource;
 
 /**
@@ -78,21 +77,7 @@ public abstract class WebSocketSecurityConfiguration {
     log.warn("WebSocket security configuration active");
     http.cors(cors -> cors.configurationSource(corsConfigurationSource()))
         .csrf(AbstractHttpConfigurer::disable)
-        .headers(
-            headers ->
-                headers
-                    .frameOptions(HeadersFrame -> HeadersFrame.sameOrigin())
-                    .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'self'"))
-                    .addHeaderWriter(
-                        new StaticHeadersWriter(
-                            "Referrer-Policy", "strict-origin-when-cross-origin"))
-                    .addHeaderWriter(
-                        new StaticHeadersWriter(
-                            "Permissions-Policy",
-                            "camera=(), microphone=(), geolocation=()"))
-                    .addHeaderWriter(
-                        new StaticHeadersWriter(
-                            "Cross-Origin-Opener-Policy", "same-origin")))
+        .headers(SecurityHeaders.strict())
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .exceptionHandling(

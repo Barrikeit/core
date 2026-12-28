@@ -21,6 +21,62 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## 2.2.0
+
+Code that applications used to copy from each other is now here. Nothing is switched on by itself, so
+an application that uses none of it needs no changes.
+
+- **Method tracing:** `LoggingAspect`, in the `rest` module, logs at DEBUG level `Enter: x()` and
+  `Exit: x()` for the repositories, services and REST controllers in the packages that the application
+  chooses. Each line has the name of their class. `@Aspect` must be repeated:
+
+  ```java
+  @Aspect
+  @Component
+  @Profile({"dev", "prod"})
+  public class ApplicationLoggingAspect extends LoggingAspect {
+    @Override
+    @Pointcut("within(com.example.service..*) || within(com.example.rest..*)")
+    public void applicationPackages() {}
+  }
+  ```
+
+- **Server status:** `@Import(ServerStatusConfiguration.class)`, also from `rest`, logs every 15 minutes
+  that the application is up and, every hour, the state of the database, the memory and the disk. It
+  needs a `DataSource`, and defines the bean `taskScheduler`, whose single thread runs all the
+  `@Scheduled` methods. It includes `@EnableScheduling`, but add that to the application as well: the
+  hourly deletion of expired sessions must not stop when the import is removed.
+- **Language of each request:** `new RequestLocaleResolver(Locale.ENGLISH, Locale.of("es"))`, in `web`, as
+  the bean `localeResolver`. It reads `?language=`, or else `Accept-Language`. The first language is the
+  one for requests that ask for any other.
+- **Codes that people type:** `VerificationCode`, in `utils`, creates them (`random`), cleans what the user
+  typed (`parse`) and gives the SHA-256 to store (`hash`).
+- **CORS and security headers**, in `security`, for applications whose security configuration does not
+  extend the ones here:
+
+  ```java
+  http.cors(cors -> cors.configurationSource(corsConfigurationSource()))
+      .headers(SecurityHeaders.strictExceptSwaggerUi("/api/v1/public/swagger-ui/**"));
+
+  @Bean
+  public CorsConfigurationSource corsConfigurationSource() {
+    return CorsSupport.source(securityProperties.getCors(), true); // true: with credentials
+  }
+  ```
+
+  Without Swagger UI, use `SecurityHeaders.strict()`. `WebSocketSecurityConfiguration` already does, with
+  the same headers as before.
+
+An application that replaces its copies may notice:
+
+- **`LoggingAspect`:** the older copies, such as the one in `generic-boot-ws`, wrote an ERROR line for each
+  exception in a component. Now there is only a DEBUG line with its class:
+  `Exit: x() with exception = NotFoundException`.
+- **The logger of the server status** is now `dev.barrikeit.core.monitoring.ServerStatusTask`.
+- **CORS:** if its settings are missing, cross-origin requests are refused. The copies stopped the
+  application from starting. When CORS is disabled, they are refused in every path, and not only in those
+  of `security.cors.path.pattern`.
+
 ## 2.1.2
 
 A search, sort or page that cannot work answers 400 instead of 500, except in the cases under "As

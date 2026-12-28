@@ -6,7 +6,7 @@
     <parent>
         <groupId>dev.barrikeit</groupId>
         <artifactId>core</artifactId>
-        <version>2.1.2</version>
+        <version>2.2.0</version>
     </parent>
 
     <artifactId>rest</artifactId>
@@ -42,6 +42,12 @@
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        </dependency>
+
+        <!-- LoggingAspect. The service module already brings it, through data-jpa -->
+        <dependency>
+            <groupId>org.aspectj</groupId>
+            <artifactId>aspectjweaver</artifactId>
         </dependency>
 
         <dependency>
