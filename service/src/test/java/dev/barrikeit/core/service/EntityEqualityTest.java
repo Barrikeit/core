@@ -20,6 +20,7 @@ class EntityEqualityTest {
 
   @Autowired TestApp.Teams teams;
   @Autowired TestApp.People people;
+  @Autowired TestApp.Profiles profiles;
   @Autowired TransactionTemplate transaction;
 
   private static Team team(Long id, String code) {
@@ -91,6 +92,17 @@ class EntityEqualityTest {
           assertThat(live.hashCode()).isEqualTo(saved.hashCode());
           assertThat(new HashSet<>(Set.of(saved)).contains(live)).isTrue();
         });
+  }
+
+  /** Hibernate 6 did it without being asked. */
+  @Test
+  void aNewOwnerIsSavedWithTheEntityThatSharesItsId() {
+    Profile profile = new Profile();
+    Person owner = person(null);
+    profile.setOwner(owner);
+    profiles.save(profile);
+    assertThat(owner.getId()).isNotNull().isEqualTo(profile.getId());
+    assertThat(people.existsById(owner.getId())).isTrue();
   }
 
   /** Entities of applications that use the library without Spring. */

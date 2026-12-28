@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import dev.barrikeit.core.validation.Alphanumeric;
 import dev.barrikeit.core.validation.Sanitize;
+import dev.barrikeit.core.web.JsonHttpMessageConverter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -13,7 +14,6 @@ import lombok.Getter;
 import lombok.Setter;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,7 +28,7 @@ class SanitizeTest {
   private MockHttpServletResponse send(String json) throws Exception {
     return MockMvcBuilders.standaloneSetup(endpoint)
         .setControllerAdvice(new ExceptionController())
-        .setMessageConverters(new MappingJackson2HttpMessageConverter())
+        .setMessageConverters(new JsonHttpMessageConverter())
         .build()
         .perform(post("/").contentType(MediaType.APPLICATION_JSON).content(json))
         .andReturn()

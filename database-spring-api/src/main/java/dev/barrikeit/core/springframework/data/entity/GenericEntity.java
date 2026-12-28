@@ -22,6 +22,7 @@ public abstract class GenericEntity<I extends Serializable> extends BaseEntity
   @NotNull
   @Id
   @GeneratedValue(strategy = GenerationType.AUTO)
+  @IdOfItsType
   @Column(name = "id", updatable = false, nullable = false)
   protected I id;
 

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,6 +46,22 @@ class ExceptionControllerTest {
     mvc.perform(get("/validation")).andExpect(status().isBadRequest());
     mvc.perform(get("/constraint")).andExpect(status().isBadRequest());
     mvc.perform(get("/teapot")).andExpect(status().isIAmATeapot());
+  }
+
+  /** The names that they had before Spring 7. */
+  @Test
+  void clientErrorsKeepTheirTexts() throws Exception {
+    mvc.perform(get("/status?code=413"))
+        .andExpect(status().is(413))
+        .andExpect(jsonPath("$.type").value("urn:error:payload-too-large"))
+        .andExpect(jsonPath("$.title").value("Payload Too Large"));
+    mvc.perform(get("/status?code=422"))
+        .andExpect(status().is(422))
+        .andExpect(jsonPath("$.type").value("urn:error:unprocessable-entity"))
+        .andExpect(jsonPath("$.title").value("Unprocessable Entity"));
+    mvc.perform(get("/status?code=499"))
+        .andExpect(status().is(499))
+        .andExpect(jsonPath("$.type").value("about:blank"));
   }
 
   @Test
@@ -123,6 +140,11 @@ class ExceptionControllerTest {
     @GetMapping("/teapot")
     void teapot() {
       throw new ErrorResponseException(HttpStatus.I_AM_A_TEAPOT);
+    }
+
+    @GetMapping("/status")
+    void status(@RequestParam("code") int code) {
+      throw new ErrorResponseException(HttpStatusCode.valueOf(code));
     }
 
     @GetMapping("/unavailable")

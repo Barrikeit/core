@@ -21,6 +21,80 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## 3.0.0
+
+For Spring Boot 4.2. Every application that uses core has to move with it: 3.0.0 does not work on Spring
+Boot 3, nor 2.3.0 on Spring Boot 4. To update an application:
+
+1. In the `pom.xml`, use Spring Boot 4.2.1 and springdoc 3.3.1, and delete any fixed version of Tomcat or
+   Jackson.
+2. Rename the starters: `spring-boot-starter-web` is now `spring-boot-starter-webmvc`, and
+   `spring-boot-starter-aop` is `spring-boot-starter-aspectj`. In a WAR for a separate Tomcat, the provided
+   `spring-boot-starter-tomcat` is `spring-boot-starter-tomcat-runtime`.
+3. **If it uses Flyway, add `spring-boot-starter-flyway`.** With only the Flyway libraries, the application
+   starts without a warning and no migration runs.
+4. If it does not use logback, exclude `spring-boot-starter-logging` from each starter again, also from the
+   renamed and the new ones. `mvn dependency:tree` shows whether logback came back. As in 2.3.0, the starters
+   that an application only gets through core also bring logback: exclude it from core's modules too.
+5. For the JSON over HTTP, replace `new MappingJackson2HttpMessageConverter()` with the new
+   `dev.barrikeit.core.web.JsonHttpMessageConverter`. It keeps the answers as they were: dates as numbers,
+   the properties in the same order, and `null` accepted for a `boolean`. "What is different" below has the
+   exceptions.
+6. For the messages over STOMP, which use Spring Boot's own JSON, set `spring.jackson.use-jackson2-defaults`
+   and `spring.jackson.mapper.detect-parameter-names` to `true`, and `spring.jackson.visibility.creator` to `any`.
+7. Move its own serializers, deserializers and `ObjectMapper` to Jackson 3: the packages `com.fasterxml.jackson`
+   are now `tools.jackson`, except the annotations. `@Sanitize` only works with Jackson 3: a Jackson 2
+   `ObjectMapper` ignores it and trims nothing.
+8. Rename `server.servlet.encoding` to `spring.servlet.encoding`, and `enabled` of an actuator endpoint to
+   `access`. An application with a class for all of `server`, which refuses unknown settings, does not start
+   while the old `encoding` is there.
+9. A separate Tomcat has to be Tomcat 11.
+10. If an entity has a JSON column (`@JdbcTypeCode(SqlTypes.JSON)`) with dates of `java.time` inside, add
+    `com.fasterxml.jackson.datatype:jackson-datatype-jsr310`. Without it, saving fails. With it, the stored text
+    is the same as before.
+
+What is different, and cannot or should not be avoided:
+
+- **Parameters that Tomcat refuses** are a 400 with the usual error, on any address. They are the ones that are
+  not well encoded, such as `?search=%`, `?x=%FF` or `?&&=&`, more than 1000 parameters, and a form over
+  `server.tomcat.max-http-form-post-size`. Before, the request went on: Tomcat ignored the wrong ones and those
+  after the first 1000, and the large form arrived empty. Tomcat 11 throws an exception to whoever reads the
+  first parameter, and `BadParametersFilter` turns it into the 400. It is found by the component scan, like
+  `CorrelationIdFilter`. Without a login, a protected address still answers 401.
+- **JSON over HTTP**: a `java.time.Month` is a number and not its name, and a getter that starts with two
+  capitals, such as `getURL()`, gives `URL` and not `url`. Set those names with `@JsonProperty`.
+- **Errors of a controller** have the `Content-Type` `application/problem+json`, without `;charset=UTF-8`. The text
+  is still UTF-8.
+- **STOMP**: an emoji is sent as it is and not as `\ud83d\ude00`, which is the same text for a JSON reader. A
+  message with a repeated field is accepted, and the last value counts. Before, it was refused.
+- **Entities that declare their own `@Id` or `@GeneratedValue`** on top of the one in `GenericEntity` do not let the
+  application start. In 2.3.0 some of them started and could be read. Saving them failed, unless Bean Validation
+  was off. Remove the entity's own `@Id` and `@GeneratedValue`, or do not extend `GenericEntity`. The rule is
+  Hibernate 7's own: it refuses such an entity without core too.
+- **Log at the start**: Hibernate warns twice, and not once, of each sequence whose increment is not the one of the
+  entity (HHH090205, before HHH000116), and springdoc warns that its addresses are open.
+- **MariaDB**: Hibernate writes some searches in JSON columns with other SQL. They have not been tried on a real
+  MariaDB or MySQL. On PostgreSQL and H2, searches with a text find the same rows. On H2, `>` and `<` on a JSON
+  column with a value that is not text are now an error. Only code can ask for that, because a search in the
+  address always has text.
+- **From Spring Boot, Tomcat and springdoc:**
+  - `TRACE` is a 401 with the usual error. It was a 400 without a body.
+  - `HEAD` sends `Content-Length`, `OPTIONS` sends an empty `Accept-Query`, and successful JSON answers have
+    `Content-Length` and are not chunked.
+  - `/actuator/health` with details: `groups` comes after `components`, and `ssl` has a new `expiringChains`.
+  - `/actuator/metrics`: `http.server.requests.active` is gone, so check the dashboards that use it.
+    `jvm.classes.loaded.count` and `jvm.memory.used_after_last_gc` are new, and the `uri` tags of the Swagger
+    addresses differ.
+  - The OpenAPI document: errors are `application/problem+json`, there are new `required` lists and
+    `format: email`, and some `type: object` are gone. It matters to whoever generates a client from it.
+  - Swagger UI is newer, and its page is sent with `Cache-Control: no-store`.
+  - A form that stops arriving half way: Tomcat 11 closes the connection without an answer. Tomcat 10 answered
+    408.
+
+What core keeps as it was, although Spring or Hibernate changed: the errors 413 and 422 have the same `type` and
+`title`, `type` is still sent when it is `about:blank`, and saving a `GenericMappedEntity` also saves a new
+`owner`.
+
 ## 2.3.0
 
 Fixes in two areas. The first one can need changes in an application before it updates.

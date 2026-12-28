@@ -154,10 +154,24 @@ public class ExceptionController implements MessageSourceAware {
     log.debug("Client error {}: {}", status.value(), ex.getClass().getSimpleName());
     HttpStatus known = HttpStatus.resolve(status.value());
     ProblemDetail problem = ProblemDetail.forStatus(status);
+    problem.setType(URI.create("about:blank")); // Spring 7 no longer sends it by itself
     if (known != null) {
+      // Spring 7 renamed these two. The clients still get the old names
+      String name =
+          switch (known) {
+            case CONTENT_TOO_LARGE -> "PAYLOAD_TOO_LARGE";
+            case UNPROCESSABLE_CONTENT -> "UNPROCESSABLE_ENTITY";
+            default -> known.name();
+          };
+      String title =
+          switch (known) {
+            case CONTENT_TOO_LARGE -> "Payload Too Large";
+            case UNPROCESSABLE_CONTENT -> "Unprocessable Entity";
+            default -> known.getReasonPhrase();
+          };
       problem.setType(
-          URI.create("urn:error:" + known.name().toLowerCase(Locale.ROOT).replace('_', '-')));
-      problem.setTitle(known.getReasonPhrase());
+          URI.create("urn:error:" + name.toLowerCase(Locale.ROOT).replace('_', '-')));
+      problem.setTitle(title);
     }
     problem.setDetail(malformedSearch(ex));
     problem.setInstance(URI.create(req.getRequestURI()));

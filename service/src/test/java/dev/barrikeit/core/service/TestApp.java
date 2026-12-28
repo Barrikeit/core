@@ -26,6 +26,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
@@ -70,6 +71,8 @@ class TestApp {
   interface Teams extends GenericCodeRepository<Team, Long, String> {}
 
   interface People extends GenericRepository<Person, Long> {}
+
+  interface Profiles extends JpaRepository<Profile, Long> {}
 
   static class TeamDto extends BaseDto {
     String code;

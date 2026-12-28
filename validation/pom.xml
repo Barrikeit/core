@@ -6,7 +6,7 @@
     <parent>
         <groupId>dev.barrikeit</groupId>
         <artifactId>core</artifactId>
-        <version>2.3.0</version>
+        <version>3.0.0</version>
     </parent>
 
     <artifactId>validation</artifactId>
@@ -25,7 +25,7 @@
 
         <!-- @Sanitize works as a Jackson annotation -->
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
 

@@ -5,8 +5,6 @@ import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.barrikeit.core.exception.BadRequestException;
 import dev.barrikeit.core.filter.constants.ExceptionConstants;
 import dev.barrikeit.core.rest.RestApp.Item;
@@ -24,10 +22,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
@@ -46,12 +44,20 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.RequestContextHolder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** The translated texts with what users type, and in applications that are set up differently. */
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(
     classes = RestApp.class,
-    properties = {"spring.datasource.url=jdbc:h2:mem:client", "spring.jpa.open-in-view=false"})
+    properties = {
+      "spring.datasource.url=jdbc:h2:mem:client",
+      "spring.jpa.open-in-view=false",
+      // It warns when it starts that its addresses are open, and here no warning is expected
+      "springdoc.api-docs.enabled=false",
+      "springdoc.swagger-ui.enabled=false"
+    })
 @AutoConfigureMockMvc
 @Import({
   SearchTextsTest.ItemSearch.class,

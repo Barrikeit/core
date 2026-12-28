@@ -2,8 +2,6 @@ package dev.barrikeit.core.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.barrikeit.core.security.config.SecurityProperties;
 import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.core.security.data.entity.UserSession;
@@ -26,6 +24,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(

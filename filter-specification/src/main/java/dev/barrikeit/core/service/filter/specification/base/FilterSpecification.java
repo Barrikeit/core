@@ -117,7 +117,8 @@ public class FilterSpecification<E> implements Specification<E> {
           searchedText(root, criteriaBuilder), searchedValue(criteriaBuilder), ESCAPE);
     }
     Path<?> attribute = root.get(this.searchCriteria.getKey());
-    Function<Object, Predicate> comparison = value -> criteriaBuilder.equal(attribute, value);
+    Expression<?> compared = jsonAsText(attribute, criteriaBuilder);
+    Function<Object, Predicate> comparison = value -> criteriaBuilder.equal(compared, value);
     return isPlain(attribute)
         ? compare(attribute, criteriaBuilder, comparison)
         : compareAsItComes(attribute, this.searchCriteria.getValue(), comparison);
@@ -129,7 +130,8 @@ public class FilterSpecification<E> implements Specification<E> {
           searchedText(root, criteriaBuilder), searchedValue(criteriaBuilder), ESCAPE);
     }
     Path<?> attribute = root.get(this.searchCriteria.getKey());
-    Function<Object, Predicate> comparison = value -> criteriaBuilder.notEqual(attribute, value);
+    Expression<?> compared = jsonAsText(attribute, criteriaBuilder);
+    Function<Object, Predicate> comparison = value -> criteriaBuilder.notEqual(compared, value);
     return isPlain(attribute)
         ? compare(attribute, criteriaBuilder, comparison)
         : compareAsItComes(attribute, this.searchCriteria.getValue(), comparison);
@@ -255,6 +257,23 @@ public class FilterSpecification<E> implements Specification<E> {
   private static boolean isStoredAsJson(Path<?> attribute) {
     JdbcMapping mapping = mapping(attribute);
     return mapping != null && mapping.getJdbcType().getDdlTypeCode() == SqlTypes.JSON;
+  }
+
+  /**
+   * A JSON column, presented to Hibernate as a text: since version 7 it does not let one be compared with
+   * the text of the search. The query is the same, without a cast. Not the texts and numbers, which
+   * Hibernate accepts, nor in PostgreSQL, where the others have always been a 400.
+   */
+  @SuppressWarnings("unchecked")
+  private <T> Expression<T> jsonAsText(Path<T> attribute, CriteriaBuilder criteriaBuilder) {
+    return this.searchCriteria.getValue() instanceof String
+            && isStoredAsJson(attribute)
+            && attribute.getJavaType() != String.class
+            && !isNumber(attribute.getJavaType())
+            && !(dialect(criteriaBuilder) instanceof PostgreSQLDialect)
+            && criteriaBuilder instanceof HibernateCriteriaBuilder hibernate
+        ? (Expression<T>) hibernate.sql("?", String.class, attribute)
+        : attribute;
   }
 
   private static JpaAttributeConverter<?, ?> converter(Path<?> attribute) {
@@ -466,8 +485,9 @@ public class FilterSpecification<E> implements Specification<E> {
 
   private Predicate greaterThanPredicate(Root<E> root, CriteriaBuilder criteriaBuilder) {
     Path<Comparable<Object>> attribute = root.get(this.searchCriteria.getKey());
+    Expression<Comparable<Object>> compared = jsonAsText(attribute, criteriaBuilder);
     Function<Object, Predicate> comparison =
-        value -> criteriaBuilder.greaterThanOrEqualTo(attribute, comparable(value));
+        value -> criteriaBuilder.greaterThanOrEqualTo(compared, comparable(value));
     if (isPlain(attribute)) {
       return compareInOrder(attribute, criteriaBuilder, comparison);
     }
@@ -492,8 +512,9 @@ public class FilterSpecification<E> implements Specification<E> {
 
   private Predicate lessThanPredicate(Root<E> root, CriteriaBuilder criteriaBuilder) {
     Path<Comparable<Object>> attribute = root.get(this.searchCriteria.getKey());
+    Expression<Comparable<Object>> compared = jsonAsText(attribute, criteriaBuilder);
     Function<Object, Predicate> comparison =
-        value -> criteriaBuilder.lessThanOrEqualTo(attribute, comparable(value));
+        value -> criteriaBuilder.lessThanOrEqualTo(compared, comparable(value));
     if (isPlain(attribute)) {
       return compareInOrder(attribute, criteriaBuilder, comparison);
     }

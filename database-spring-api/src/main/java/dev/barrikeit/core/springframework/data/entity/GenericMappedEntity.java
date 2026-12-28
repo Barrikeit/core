@@ -1,5 +1,6 @@
 package dev.barrikeit.core.springframework.data.entity;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.MappedSuperclass;
@@ -24,8 +25,9 @@ public abstract class GenericMappedEntity<I extends Serializable, O extends Base
 
   @Id protected I id;
 
+  // Hibernate 6 cascaded PERSIST by itself because of @MapsId; Hibernate 7 does not
   @MapsId
-  @OneToOne(fetch = FetchType.LAZY)
+  @OneToOne(fetch = FetchType.LAZY, cascade = CascadeType.PERSIST)
   protected O owner;
 
   /**
