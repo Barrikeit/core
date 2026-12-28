@@ -106,5 +106,12 @@ class WsApp {
     public String admin() {
       return "secret";
     }
+
+    @MessageMapping("/security")
+    @SendToUser(destinations = "/queue/answers", broadcast = false)
+    @PreAuthorize("hasAuthority('ADM_SEC')")
+    public String security() {
+      return "fine-grained";
+    }
   }
 }

@@ -30,6 +30,23 @@ import lombok.extern.slf4j.Slf4j;
  * <p>Registration is intentionally left as a no-op here — child projects that need registration
  * should override {@link #register(dev.barrikeit.core.security.rest.dto.RegisterDto)} in a subclass or
  * provide a separate registration flow.
+ *
+ * <p>A login or a refresh saves everything or nothing: if the new session cannot be saved, the ones
+ * that it replaces stay open. The password is checked before that transaction starts.
+ *
+ * <p>Between loading the user and saving the session, another request can ban that user and end their
+ * sessions, and the new one would survive. Only the application knows how to lock an account, so to
+ * close that gap:
+ *
+ * <ul>
+ *   <li>Whatever blocks a user locks the account and, in the same transaction, calls {@link
+ *       UserSessionService#revokeAll}.
+ *   <li>For a refresh, lock the account in {@link BasicUserDetailsService#loadDetailsByCode}, which is
+ *       called in the transaction that saves the session.
+ *   <li>For a login, override {@link #login}: check the password, start a transaction, lock the
+ *       account, check again that it is not blocked and that its password is still the same, and call
+ *       {@link #openSession}.
+ * </ul>
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -46,7 +63,8 @@ public class AuthService {
 
   public JwtDto login(LoginDto dto) {
     BasicUserDetails user = userDetailsService.authenticate(dto.getUsername(), dto.getPassword());
-    return issueTokenPair(user);
+    // openSession has its own, but an application may override it to save more
+    return userSessionService.inTransaction(() -> openSession(user));
   }
 
   // -------------------------------------------------------------------------
@@ -82,6 +100,10 @@ public class AuthService {
       throw new UnauthorizedException("exception.auth.token-invalid");
     }
 
+    return userSessionService.inTransaction(() -> replaceSession(userId, refresh.getId()));
+  }
+
+  private JwtDto replaceSession(UUID userId, String refreshJti) {
     BasicUserDetails user = userDetailsService.loadUserByCode(userId);
     if (!user.isEnabled()) {
       throw new UnauthorizedException("exception.auth.account-disabled");
@@ -89,10 +111,10 @@ public class AuthService {
     if (!user.isAccountNonLocked()) {
       throw new UnauthorizedException("exception.auth.account-locked");
     }
-    if (!userSessionService.revokeTokenPair(userId, refresh.getId())) {
+    if (!userSessionService.revokeTokenPair(userId, refreshJti)) {
       throw new UnauthorizedException("exception.auth.token-invalid"); // used at the same time
     }
-    return issueTokenPair(user);
+    return openSession(user);
   }
 
   // -------------------------------------------------------------------------
@@ -122,6 +144,14 @@ public class AuthService {
   // -------------------------------------------------------------------------
   // Token pair issuance
   // -------------------------------------------------------------------------
+
+  /**
+   * Opens a session for a user who has already been checked, ending the oldest ones if there are too
+   * many. Joins the transaction of the caller, if there is one: undoing it undoes the session too.
+   */
+  protected JwtDto openSession(BasicUserDetails user) {
+    return userSessionService.inTransaction(() -> issueTokenPair(user));
+  }
 
   private JwtDto issueTokenPair(BasicUserDetails user) {
     UUID userId = user.getId();

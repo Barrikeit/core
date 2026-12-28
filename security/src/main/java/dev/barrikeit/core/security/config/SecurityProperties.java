@@ -98,12 +98,14 @@ public class SecurityProperties {
             && jwt.getSecret().length() >= MIN_SECRET_LENGTH);
   }
 
-  @AssertTrue(
-      message = "security.jwt.expiration and security.jwt.expiration-refresh cannot be negative")
+  @AssertTrue(message = "security.jwt.expiration is required and must be at least 1 second")
   boolean isJwtExpirationValid() {
-    return disabled()
-        || jwt == null
-        || (jwt.getExpiration() >= 0 && jwt.getExpirationRefresh() >= 0);
+    return disabled() || (jwt != null && jwt.getExpiration() > 0);
+  }
+
+  @AssertTrue(message = "security.jwt.expiration-refresh is required and must be at least 1 second")
+  boolean isJwtExpirationRefreshValid() {
+    return disabled() || (jwt != null && jwt.getExpirationRefresh() > 0);
   }
 
   private boolean disabled() {
@@ -118,10 +120,10 @@ public class SecurityProperties {
     /** At least 32 characters. */
     private String secret;
 
-    /** Seconds. */
+    /** Seconds, at least 1. */
     private long expiration;
 
-    /** Seconds. */
+    /** Seconds, at least 1. */
     private long expirationRefresh;
   }
 

@@ -48,6 +48,30 @@ class SettingsTest {
         .hasStackTraceContaining("BindValidationException");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"expiration", "expiration-refresh"})
+  void bothTokenLifetimesAreRequired(String name) {
+    String other = name.equals("expiration") ? "expiration-refresh" : "expiration";
+    String[] withoutIt = {
+      "--spring.config.location=optional:classpath:/none/",
+      "--security.jwt.issuer=test",
+      "--security.jwt.secret=" + SECRET + "x",
+      "--security.jwt." + other + "=60"
+    };
+    String message = "security.jwt." + name + " is required and must be at least 1 second";
+    assertThatThrownBy(() -> start(withoutIt))
+        .hasStackTraceContaining(message)
+        .satisfies(
+            error ->
+                assertThat(org.assertj.core.util.Throwables.getStackTrace(error))
+                    .doesNotContain("security.jwt." + other + " is required"));
+    for (String value : new String[] {"0", "-1"}) {
+      assertThatThrownBy(() -> start("--security.jwt." + name + "=" + value))
+          .hasStackTraceContaining(message);
+    }
+    start("--security.enabled=false", "--security.jwt." + name + "=0");
+  }
+
   /** Without the test's application.yaml, there are no JWT settings at all. */
   @Test
   void jwtSettingsAreOnlyRequiredWithSecurityEnabled(CapturedOutput output) {

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.barrikeit.core.security.config.SecurityProperties;
+import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.core.security.data.entity.UserSession;
 import dev.barrikeit.core.security.data.repository.UserSessionRepository;
 import dev.barrikeit.core.security.service.UserSessionService;
@@ -12,6 +13,7 @@ import dev.barrikeit.core.security.util.JwtUtil;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.hibernate.SessionFactory;
@@ -23,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(
@@ -60,6 +63,24 @@ class AuthHttpTest extends HttpTestBase {
     assertThat(privateStatus(expiredSession(true).access)).isEqualTo(401);
     assertThat(send("GET", "/private", null, "Authorization", "Bearer  ").statusCode())
         .isEqualTo(401);
+  }
+
+  @Test
+  void theAdministratorAddressesNeedTheRoleAdmByDefault() throws Exception {
+    assertThat(adminStatus("ADM")).isEqualTo(200);
+    assertThat(adminStatus("ADMIN")).isEqualTo(403);
+    assertThat(adminStatus("US")).isEqualTo(403);
+  }
+
+  private int adminStatus(String role) throws Exception {
+    String jti = UUID.randomUUID().toString();
+    store(jti, UUID.randomUUID().toString(), OffsetDateTime.now().plusMinutes(1), "ACCESS");
+    var user =
+        new BasicUserDetails(
+            TestApp.USER_ID, "alice", "", true, false,
+            List.of(new SimpleGrantedAuthority(role)), List.of());
+    String token = jwtUtil.generateAccessToken(user, jti);
+    return send("GET", "/admin", null, "Authorization", "Bearer " + token).statusCode();
   }
 
   // --- refresh ---

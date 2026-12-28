@@ -7,9 +7,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,6 +39,9 @@ import org.springframework.web.util.UrlPathHelper;
  *
  * <p>The client is the address the connection comes from. {@code X-Forwarded-For} is written by
  * the client, so it is only read when the connection comes from one of the trusted proxies.
+ *
+ * <p>All the IPv6 addresses with the same first 64 bits share one bucket: that is the least that a
+ * single customer gets, and they could use a new one for each request.
  */
 @Slf4j
 public class RateLimitingFilter extends OncePerRequestFilter {
@@ -95,7 +101,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
     forgetIdleClients();
     String ip = resolveClientIp(request);
-    Bucket bucket = buckets.computeIfAbsent(ip, this::newBucket);
+    Bucket bucket = buckets.computeIfAbsent(bucketKey(ip), key -> newBucket());
 
     if (bucket.tryConsume(1)) {
       chain.doFilter(request, response);
@@ -124,7 +130,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     }
   }
 
-  private Bucket newBucket(String ip) {
+  private Bucket newBucket() {
     return Bucket.builder()
         .addLimit(
             Bandwidth.builder()
@@ -132,6 +138,27 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                 .refillGreedy(refillTokens, Duration.ofMinutes(refillPeriodMinutes))
                 .build())
         .build();
+  }
+
+  /** The /64 of an IPv6 address. IPv4 addresses, also when written as IPv6, are used whole. */
+  private static String bucketKey(String ip) {
+    int scope = ip.indexOf('%'); // fe80::1%eth0
+    String address = scope < 0 ? ip : ip.substring(0, scope);
+    // Whatever passes this is parsed or refused by Java, but never looked up as a host name
+    if (!address.contains(":")
+        || !IP_ADDRESS.matcher(address).matches()
+        || address.startsWith(".")) {
+      return ip;
+    }
+    try {
+      InetAddress parsed = InetAddress.getByName(address);
+      byte[] bytes = parsed.getAddress();
+      return bytes.length == 4 // it was ::ffff:1.2.3.4
+          ? parsed.getHostAddress()
+          : HexFormat.of().formatHex(bytes, 0, 8) + "/64";
+    } catch (UnknownHostException e) {
+      return ip;
+    }
   }
 
   private String resolveClientIp(HttpServletRequest request) {

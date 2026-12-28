@@ -14,6 +14,7 @@ import dev.barrikeit.core.security.interceptor.JwtChannelInterceptor;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -27,6 +28,7 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class FiltersTest {
 
@@ -61,10 +63,62 @@ class FiltersTest {
     assertThat(login("10.0.0.1", "two.example")).isEqualTo(429);
   }
 
+  // --- one allowance for each customer ---
+
+  @ParameterizedTest
+  @CsvSource({
+    "2001:db8:1:2::1, 2001:db8:1:2:ffff:ffff:ffff:ffff, 429",
+    "2001:db8:1:2::1, 2001:0DB8:0001:0002:0:0:0:9, 429",
+    "2001:db8:1:2::1, 2001:db8:1:3::1, 200",
+    "2001:db8::1, 2001:db8:0:0:1::1, 429",
+    "fe80::1%eth0, fe80::2%eth0, 429",
+    "::ffff:1.1.1.1, 1.1.1.1, 429",
+    "::ffff:101:101, 1.1.1.1, 429",
+    "::ffff:1.1.1.1, ::ffff:1.1.1.2, 200",
+    "1.1.1.1, 1.1.1.2, 200"
+  })
+  void anIpv6NetworkSharesOneAllowance(String first, String second, int status) throws Exception {
+    var direct = new RateLimitingFilter(true, 1, 1, 1, List.of("/auth/login"));
+    assertThat(login(direct, first, null)).isEqualTo(200);
+    assertThat(login(direct, second, null)).isEqualTo(status);
+    if (first.contains("%")) return; // a proxy does not send those
+    assertThat(login("10.0.0.1", first)).isEqualTo(200);
+    assertThat(login("10.0.0.1", second)).isEqualTo(status);
+  }
+
+  @Test
+  void theAddressesOfANetworkDoNotAccumulate() throws Exception {
+    for (int i = 1; i <= 20; i++) login("10.0.0.1", "2001:db8::" + i);
+    assertThat((Map<?, ?>) ReflectionTestUtils.getField(limiter, "buckets")).hasSize(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"1:2", "::::", ".:1", "1.1.1.1:80", "fffff::1"})
+  void whatIsAlmostAnAddressIsNotAnError(String forwarded) throws Exception {
+    assertThat(login("10.0.0.1", forwarded)).isEqualTo(200);
+    assertThat(login("10.0.0.1", forwarded)).isEqualTo(429);
+  }
+
+  @Test
+  void aNeighbourOfATrustedProxyIsNotTrusted() throws Exception {
+    var filter =
+        new RateLimitingFilter(
+            true, 1, 1, 1, List.of("/auth/login"), List.of("2001:db8::1"));
+    assertThat(login(filter, "2001:db8::1", "1.1.1.1")).isEqualTo(200);
+    assertThat(login(filter, "2001:db8::1", "2.2.2.2")).isEqualTo(200);
+    assertThat(login(filter, "2001:db8::2", "3.3.3.3")).isEqualTo(200);
+    assertThat(login(filter, "2001:db8::2", "4.4.4.4")).isEqualTo(429);
+  }
+
   private int login(String remote, String forwarded) throws Exception {
+    return login(limiter, remote, forwarded);
+  }
+
+  private static int login(RateLimitingFilter limiter, String remote, String forwarded)
+      throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/auth/login");
     request.setRemoteAddr(remote);
-    request.addHeader("X-Forwarded-For", forwarded);
+    if (forwarded != null) request.addHeader("X-Forwarded-For", forwarded);
     MockHttpServletResponse response = new MockHttpServletResponse();
     limiter.doFilter(request, response, new MockFilterChain());
     return response.getStatus();

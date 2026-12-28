@@ -63,11 +63,16 @@ public abstract class SecurityConfiguration {
   protected abstract String[] publicEndpoints();
 
   /**
-   * Declares the URL patterns that require ADMIN authority. Defaults to empty — override to
+   * Declares the URL patterns that require {@link #adminAuthority()}. Defaults to empty — override to
    * restrict specific paths (e.g. {@code /actuator/**}).
    */
   protected String[] adminEndpoints() {
     return new String[0];
+  }
+
+  /** The role or authority that {@link #adminEndpoints()} require. */
+  protected String adminAuthority() {
+    return "ADM";
   }
 
   /**
@@ -92,7 +97,7 @@ public abstract class SecurityConfiguration {
             auth -> {
               auth.requestMatchers(publicEndpoints()).permitAll();
               if (adminEndpoints().length > 0) {
-                auth.requestMatchers(adminEndpoints()).hasAuthority("ADMIN");
+                auth.requestMatchers(adminEndpoints()).hasAuthority(adminAuthority());
               }
               auth.anyRequest().authenticated();
             })
@@ -111,7 +116,7 @@ public abstract class SecurityConfiguration {
   public RateLimitingFilter rateLimitingFilter() {
     SecurityProperties.RateLimitProperties rl = securityProperties.getRateLimit();
     if (rl == null) {
-      return new RateLimitingFilter(false, 5, 5, 1, rateLimitedEndpoints());
+      rl = new SecurityProperties.RateLimitProperties();
     }
     return new RateLimitingFilter(
         rl.isEnabled(),

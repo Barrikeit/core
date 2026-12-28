@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.AllArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserSessionService {
 
   private final UserSessionRepository repository;
+
+  /** Runs several changes as one: if any fails, none is saved. Joins a transaction already open. */
+  @Transactional
+  public <T> T inTransaction(Supplier<T> changes) {
+    return changes.get();
+  }
 
   /**
    * Persists a new token session record.
