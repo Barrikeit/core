@@ -15,6 +15,7 @@ import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -170,6 +171,18 @@ class WebSocketSecurityTest {
     assertThat(user.send("SEND", "", "destination:/app/me").next()).contains("alice"); // still open
   }
 
+  @Test
+  void aFineGrainedAuthorityOfTheTokenCountsToo() throws Exception {
+    StompSocket allowed = connect(token(user("USR", "ADM_SEC"), 600));
+    StompSocket denied = connect(token(user("ADM", "ADM_EV"), 600));
+    for (StompSocket socket : List.of(allowed, denied)) {
+      subscribe(socket, "/user/queue/answers");
+      socket.send("SEND", "", "destination:/app/security");
+    }
+    assertThat(allowed.next()).contains("fine-grained");
+    assertThat(denied.next(500)).isNull();
+  }
+
   // --- end of the login ---
 
   @Test
@@ -267,13 +280,23 @@ class WebSocketSecurityTest {
     return "Authorization:Bearer " + token;
   }
 
-  private static BasicUserDetails user(String role) {
+  private static BasicUserDetails user(String role, String... authorities) {
     return new BasicUserDetails(
-        ALICE, "alice", "", true, false, List.of(new SimpleGrantedAuthority(role)), List.of());
+        ALICE,
+        "alice",
+        "",
+        true,
+        false,
+        List.of(new SimpleGrantedAuthority(role)),
+        Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList());
+  }
+
+  private String token(String role, long seconds) {
+    return token(user(role), seconds);
   }
 
   /** An access token with a stored session, as the REST application would issue it. */
-  private String token(String role, long seconds) {
+  private String token(BasicUserDetails user, long seconds) {
     var jwt = new SecurityProperties.JwtProperties();
     jwt.setIssuer(properties.getJwt().getIssuer());
     jwt.setSecret(properties.getJwt().getSecret());
@@ -284,6 +307,6 @@ class WebSocketSecurityTest {
     OffsetDateTime now = OffsetDateTime.now();
     sessions.createSession(
         ALICE, jti, UUID.randomUUID().toString(), now, now.plusSeconds(seconds), "ACCESS");
-    return new JwtUtil(issuer).generateAccessToken(user(role), jti);
+    return new JwtUtil(issuer).generateAccessToken(user, jti);
   }
 }

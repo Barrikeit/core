@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.crypto.SecretKey;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Service;
@@ -151,10 +152,20 @@ public class JwtUtil {
     return Boolean.TRUE.equals(claims.get(JwtConstants.REFRESHABLE, Boolean.class));
   }
 
-  @SuppressWarnings("unchecked")
+  /** The roles ({@code ADM}) and the fine-grained authorities ({@code ADM_SEC}), without repeats. */
   public static List<SimpleGrantedAuthority> authorities(Claims claims) {
-    List<String> roles = claims.get(JwtConstants.ROLES, List.class);
-    return roles == null ? List.of() : roles.stream().map(SimpleGrantedAuthority::new).toList();
+    return Stream.concat(
+            names(claims, JwtConstants.ROLES),
+            names(claims, JwtConstants.AUTHORITIES).filter(StringUtils::hasText))
+        .distinct()
+        .map(SimpleGrantedAuthority::new)
+        .toList();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Stream<String> names(Claims claims, String claim) {
+    List<String> names = claims.get(claim, List.class);
+    return names == null ? Stream.empty() : names.stream();
   }
 
   public String extractJti(String token) {
@@ -186,6 +197,7 @@ public class JwtUtil {
     return roles != null ? roles : Collections.emptyList();
   }
 
+  /** The same as {@link #authorities}: roles included. */
   public List<SimpleGrantedAuthority> extractAuthorities(String token) {
     return authorities(parseToken(token));
   }

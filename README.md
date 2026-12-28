@@ -21,6 +21,72 @@ put it in `~/.m2/settings.xml`:
 To publish a version, set it in the poms, commit, and push a tag with the same number (`v2.0.0`). To
 work without the repository, run `mvn install` here.
 
+## 2.3.0
+
+Fixes in login, sessions and permissions. Before updating, check these, which can stop an application
+from compiling or starting, or change who is let in:
+
+- **Token lifetimes are required:** `security.jwt.expiration` and `security.jwt.expiration-refresh` must
+  be at least 1 second, or the application does not start and says which one is wrong. A missing one used
+  to be 0, so the tokens were born expired. WebSocket applications need both too, although they issue no
+  tokens. With `security.enabled=false` they can still be missing.
+- **`adminEndpoints()` now requires `ADM`**, the documented role code, and not `ADMIN`. An application
+  whose administrators have another code must override the new `adminAuthority()`:
+
+  ```java
+  @Override
+  protected String adminAuthority() {
+    return "ADMIN";
+  }
+  ```
+
+- **Fine-grained permissions work:** the authorities of `BasicUserDetails.getAuthorities()`, such as
+  `ADM_SEC`, are loaded next to the roles, over HTTP and STOMP. Until now they were in the token but
+  `hasAuthority('ADM_SEC')` always refused. Check that none of them has the name of a role, because it
+  would now pass the rules of that role. `JwtUtil.authorities` and `extractAuthorities` return them too;
+  `extractRoles` still returns only roles.
+- **The rate limit is on by default:** without a `security.rate-limit` block, 5 requests a minute for each
+  address to the login, registration and refresh. To turn it off, set `security.rate-limit.enabled` to
+  `false`. Behind a reverse proxy, set `security.rate-limit.trusted-proxies`, or all of its users share
+  one allowance.
+- **`AuthService.openSession(BasicUserDetails)` is new and protected.** A subclass that has a private
+  method with that name and parameter no longer compiles: delete it and use this one.
+
+What else changes:
+
+- **Rate limit with IPv6:** all the addresses of a /64 network share one allowance, because a single
+  customer has at least that many. An IPv4 address has the same allowance when it arrives as
+  `::ffff:1.2.3.4`. `trusted-proxies` still compares complete addresses.
+- **A login or a refresh saves everything or nothing.** If the new session cannot be saved, the old one
+  stays open. The password is checked outside the transaction. `loadDetailsByCode` is now called inside
+  the one of the refresh.
+- **An unknown username takes as long as a wrong password.** An application that overrides
+  `BasicUserDetailsService.authenticate` must call `checkUnknownUser(password)` when it does not find the
+  user.
+
+**Banning during a login:** a ban that arrives between loading the user and saving the session does not end
+that session. Core does not know how the application stores its users, so closing that gap is up to it.
+Whatever blocks a user must lock the account and call `UserSessionService.revokeAll` in the same
+transaction. For the refresh, lock the account in `loadDetailsByCode`. For the login, override it:
+
+```java
+@Override
+public JwtDto login(LoginDto dto) {
+  // Slow, so before the transaction
+  BasicUserDetails checked = users.authenticate(dto.getUsername(), dto.getPassword());
+  return transactionTemplate.execute(
+      status -> {
+        BasicUserDetails locked = users.lock(checked.getId()); // reads it again, with a row lock
+        if (!locked.isEnabled()
+            || !locked.isAccountNonLocked()
+            || !locked.getPassword().equals(checked.getPassword())) {
+          throw new UnauthorizedException("exception.auth.bad-credentials");
+        }
+        return openSession(locked); // joins this transaction
+      });
+}
+```
+
 ## 2.2.0
 
 Code that applications used to copy from each other is now here. Nothing is switched on by itself, so

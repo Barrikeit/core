@@ -52,6 +52,8 @@ public abstract class BasicUserDetailsService implements UserDetailsService {
 
   protected final PasswordEncoder passwordEncoder;
 
+  private String unknownUserPassword;
+
   /**
    * Loads the user's security details by username (or email, depending on the app).
    *
@@ -80,7 +82,10 @@ public abstract class BasicUserDetailsService implements UserDetailsService {
   }
 
   /**
-   * Verifies the supplied raw password against the stored encoded password.
+   * Verifies the supplied raw password against the stored encoded password. An unknown user takes as
+   * long as a wrong password.
+   *
+   * <p>An application that overrides this must call {@link #checkUnknownUser} to keep it so.
    *
    * @throws UnauthorizedException if the credentials are invalid
    */
@@ -89,6 +94,7 @@ public abstract class BasicUserDetailsService implements UserDetailsService {
     try {
       details = loadDetails(username);
     } catch (UsernameNotFoundException ex) {
+      checkUnknownUser(rawPassword);
       throw new UnauthorizedException("exception.auth.bad-credentials");
     }
 
@@ -102,5 +108,21 @@ public abstract class BasicUserDetailsService implements UserDetailsService {
       throw new UnauthorizedException("exception.auth.account-locked");
     }
     return details;
+  }
+
+  /**
+   * Does the same slow work as checking the password of a user who exists. Otherwise, a quicker
+   * answer tells which usernames do not.
+   */
+  protected void checkUnknownUser(String rawPassword) {
+    passwordEncoder.matches(rawPassword, unknownUserPassword());
+  }
+
+  /** From the encoder of the real ones, to cost the same. Created once, when first needed. */
+  private synchronized String unknownUserPassword() {
+    if (unknownUserPassword == null) {
+      unknownUserPassword = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+    return unknownUserPassword;
   }
 }

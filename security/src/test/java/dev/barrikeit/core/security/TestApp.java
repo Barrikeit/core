@@ -9,6 +9,7 @@ import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.domain.EntityScan;
@@ -67,6 +68,9 @@ class TestApp {
   @EnableWebSecurity
   @ConditionalOnProperty(name = "security.enabled", matchIfMissing = true)
   static class Security extends SecurityConfiguration {
+    @Value("${test.admin-authority:}")
+    String adminAuthority = "";
+
     Security(
         SecurityProperties props,
         SecurityExceptionHandler handler,
@@ -79,6 +83,16 @@ class TestApp {
     protected String[] publicEndpoints() {
       return new String[] {"/api/v1/auth/**", "/open/**"};
     }
+
+    @Override
+    protected String[] adminEndpoints() {
+      return new String[] {"/admin"};
+    }
+
+    @Override
+    protected String adminAuthority() {
+      return adminAuthority.isEmpty() ? super.adminAuthority() : adminAuthority;
+    }
   }
 
   @RestController
@@ -86,6 +100,11 @@ class TestApp {
     @GetMapping("/private")
     String secret() {
       return "secret";
+    }
+
+    @GetMapping("/admin")
+    String admin() {
+      return "admin";
     }
 
     @GetMapping("/open/{id}")

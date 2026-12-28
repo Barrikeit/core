@@ -35,7 +35,10 @@ class ConfigurationTest {
         .withConfiguration(AutoConfigurations.of(SecurityAutoConfiguration.class))
         .withUserConfiguration(OwnController.class)
         .withPropertyValues(
-            "security.jwt.issuer=test", "security.jwt.secret=a-secret-with-at-least-32-characters")
+            "security.jwt.issuer=test",
+            "security.jwt.secret=a-secret-with-at-least-32-characters",
+            "security.jwt.expiration=60",
+            "security.jwt.expiration-refresh=60")
         .run(
             context -> {
               assertThat(context).hasSingleBean(AuthController.class);
@@ -74,10 +77,26 @@ class ConfigurationTest {
     assertThat((Map<?, ?>) ReflectionTestUtils.getField(limiter, "buckets")).hasSize(1);
   }
 
-  private static void login(RateLimitingFilter limiter, String address) throws Exception {
+  @Test
+  void theRateLimitIsOnUnlessItIsTurnedOff() throws Exception {
+    SecurityProperties properties = new SecurityProperties();
+    var limiter = new TestApp.Security(properties, null, null, null).rateLimitingFilter();
+    for (int i = 0; i < 5; i++) assertThat(login(limiter, "1.1.1.1")).isEqualTo(200);
+    assertThat(login(limiter, "1.1.1.1")).isEqualTo(429);
+
+    var off = new SecurityProperties.RateLimitProperties();
+    off.setEnabled(false);
+    properties.setRateLimit(off);
+    limiter = new TestApp.Security(properties, null, null, null).rateLimitingFilter();
+    for (int i = 0; i < 6; i++) assertThat(login(limiter, "1.1.1.1")).isEqualTo(200);
+  }
+
+  private static int login(RateLimitingFilter limiter, String address) throws Exception {
     var request = new MockHttpServletRequest("POST", "/auth/login");
     request.setRemoteAddr(address);
-    limiter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+    var response = new MockHttpServletResponse();
+    limiter.doFilter(request, response, new MockFilterChain());
+    return response.getStatus();
   }
 
   static class Own extends AuthController {
