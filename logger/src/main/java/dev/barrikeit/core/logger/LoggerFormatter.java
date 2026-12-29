@@ -2,9 +2,10 @@ package dev.barrikeit.core.logger;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.lang.reflect.Method;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.function.Supplier;
 import java.util.logging.Formatter;
 import java.util.logging.LogRecord;
 import java.util.stream.Collectors;
@@ -15,8 +16,12 @@ import java.util.stream.Collectors;
  * <p>Produces lines shaped like:
  *
  * <pre>
- * 2026-06-28 10:11:12.345 INFO  --- [main] [correlation-id] dev.barrikeit.Main - message
+ * 2026-06-28 10:11:12.345 INFO  --- [main] dev.barrikeit.Main - message
+ * 2026-06-28 10:11:12.345 INFO  --- [http-nio-9891-exec-1] [request-id] dev.barrikeit.Main - message
  * </pre>
+ *
+ * <p>The id of the request is only in the lines written while serving one. It is asked for in the
+ * thread that writes the line: see {@link #setRequestId}.
  *
  * <p>Level names are normalised so that both the custom {@link LogLevel} names and the standard
  * {@code java.util.logging} names emitted by the SLF4J→JUL bridge (slf4j-jdk14: SEVERE / WARNING /
@@ -42,6 +47,7 @@ public class LoggerFormatter extends Formatter {
   private DateTimeFormatter dateFormat;
   private int loggerNameWidth;
   private final boolean ansi;
+  private Supplier<String> requestId = () -> null;
 
   public LoggerFormatter() {
     this(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS"), 40, true);
@@ -59,6 +65,11 @@ public class LoggerFormatter extends Formatter {
 
   public void setLoggerNameWidth(int loggerNameWidth) {
     this.loggerNameWidth = loggerNameWidth;
+  }
+
+  /** Gives the id of the request that the current thread is serving, or null. */
+  public void setRequestId(Supplier<String> requestId) {
+    this.requestId = requestId;
   }
 
   /** Maps custom and standard JUL level names to a consistent display label. */
@@ -97,15 +108,18 @@ public class LoggerFormatter extends Formatter {
   public String format(LogRecord record) {
     String display = displayLevel(record.getLevel().getName());
 
-    String date = paint(BLUE, dateFormat.format(LocalDateTime.now()));
+    String date = paint(BLUE, dateFormat.format(LocalDateTime.ofInstant(record.getInstant(), ZoneId.systemDefault())));
     String level = paint(colorFor(display), String.format("%-5s", display));
     String thread = Thread.currentThread().getName();
+    String id = requestId.get();
+    String request = id == null ? "" : "[" + id + "] ";
     String logger =
         paint(CYAN, String.format("%-" + loggerNameWidth + "s", record.getLoggerName()));
     String message = formatMessage(record);
 
     StringBuilder sb = new StringBuilder();
-    sb.append(String.format("%s %s --- [%s] %s - %s%n", date, level, thread, logger, message));
+    sb.append(
+        String.format("%s %s --- [%s] %s%s - %s%n", date, level, thread, request, logger, message));
 
     if (record.getThrown() != null) {
       StringWriter sw = new StringWriter();

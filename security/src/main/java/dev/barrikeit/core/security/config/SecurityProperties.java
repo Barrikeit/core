@@ -60,7 +60,8 @@ import org.springframework.validation.annotation.Validated;
  *     session-check-interval: 30s
  * </pre>
  *
- * <p>Checked at startup. The JWT settings are only required while security is enabled.
+ * <p>Checked at startup. The JWT settings are only required while security is enabled, and the numbers
+ * of the rate limit are only checked while it is.
  */
 @Getter
 @Setter
@@ -106,6 +107,27 @@ public class SecurityProperties {
   @AssertTrue(message = "security.jwt.expiration-refresh is required and must be at least 1 second")
   boolean isJwtExpirationRefreshValid() {
     return disabled() || (jwt != null && jwt.getExpirationRefresh() > 0);
+  }
+
+  // Bucket4j refuses these numbers only when the first request arrives, and then every login fails
+
+  @AssertTrue(message = "security.rate-limit.capacity must be at least 1")
+  boolean isRateLimitCapacityValid() {
+    return withoutRateLimit() || rateLimit.getCapacity() > 0;
+  }
+
+  @AssertTrue(message = "security.rate-limit.refill-tokens must be at least 1")
+  boolean isRateLimitRefillTokensValid() {
+    return withoutRateLimit() || rateLimit.getRefillTokens() > 0;
+  }
+
+  @AssertTrue(message = "security.rate-limit.refill-period-minutes must be at least 1")
+  boolean isRateLimitRefillPeriodMinutesValid() {
+    return withoutRateLimit() || rateLimit.getRefillPeriodMinutes() > 0;
+  }
+
+  private boolean withoutRateLimit() {
+    return disabled() || rateLimit == null || !rateLimit.isEnabled();
   }
 
   private boolean disabled() {
@@ -162,6 +184,8 @@ public class SecurityProperties {
   @Setter
   public static class RateLimitProperties {
     private boolean enabled = true;
+
+    // At least 1 each, unless `enabled` is false
     private int capacity = 5;
     private int refillTokens = 5;
     private int refillPeriodMinutes = 1;

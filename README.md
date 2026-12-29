@@ -31,7 +31,7 @@ last column, and those bring theirs.
 |--------|----------------|----------------|--------------|
 | `exception` | The exceptions of core, such as `NotFoundException`, with a text or a key to translate | Comes with all the others | Nothing |
 | `runtime` | Reads YAML and `.properties` files without Spring: `ConfigSource` | Programs without Spring | `exception` |
-| `logger` | Sets up `java.util.logging` from `logger.yaml`: `LoggerConfig` | To use this log and not Logback | `exception`, `runtime` |
+| `logger` | Sets up `java.util.logging` from `logger.yaml`, by itself or inside a server: `LoggerConfig` | To use this log and not Logback | `exception`, `runtime` |
 | `database-api` | Entities, JDBC repositories and Hikari connection pools, without Spring | Programs without Spring | `exception`, `runtime`, `logger`, HikariCP |
 | `database-h2` | `H2PoolConfig`, a pool for H2, in memory or in a file | Programs without Spring that use H2 | `database-api`, but not the driver |
 | `database-mysql` | `MySqlPoolConfig`, a pool for MySQL | The same, with MySQL | `database-api`, but not the driver |
@@ -40,7 +40,7 @@ last column, and those bring theirs.
 | `mapper` | `BaseDto`, and `BaseMapper` for MapStruct | DTOs without the services | `database-api`, but not MapStruct |
 | `utils` | Dates, files, reflection, random values and `VerificationCode` | Only for these classes | `exception`, `logger`, `database-api`, `mapper` |
 | `validation` | `@Password`, `@Alphanumeric`, `@SafeInput` and `@Sanitize` for the DTOs | DTOs that use them | `exception`, Jackson 3, but not a validator |
-| `web` | Correlation ID, badly encoded parameters, JSON over HTTP and the language of each request | A web application without the base controllers | `exception`, `utils`, Spring MVC |
+| `web` | Correlation ID, badly encoded parameters, JSON over HTTP, the language of each request, and `LoggedApplication`, a main class that uses `logger` | A web application without the base controllers | `exception`, `utils`, `logger`, Spring MVC |
 | `filter-specification` | Searches such as `name:ana;age>18`, as JPA specifications, and `@SearchParams` | Searches without the base services | `exception`, `utils`, `mapper`, Spring Data JPA, Bean Validation |
 | `service` | Base services: read, create, update, delete and search | Services without REST | `filter-specification`, `database-spring-api`, `mapper`, `exception`, `utils`, Spring Data JPA |
 | `rest` | Base controllers, `Response`, the errors, method tracing and server status | A REST application without core's login | `service`, `web`, `exception`, `utils`, Spring MVC, Bean Validation, springdoc, AspectJ (`aspectjweaver`) |
@@ -55,8 +55,20 @@ What an application adds:
 - **Both** add the driver of their database and MapStruct with its annotation processor. They don't need
   `database-h2`, `database-mysql` or `database-postgresql`: Spring Boot creates the pool.
 - **To use `logger`**, also add `org.slf4j:slf4j-jdk14`, exclude `spring-boot-starter-logging` from the starters,
-  also from those that come through core, and call `LoggerConfig.configure()` in `main`, before
-  `SpringApplication.run`.
+  also from those that come through core, and make the main class extend `LoggedApplication`, from `web`:
+
+  ```java
+  @SpringBootApplication
+  public class Main extends LoggedApplication {
+    public static void main(String[] args) {
+      start(Main.class, args);
+    }
+  }
+  ```
+
+  It sets up the log with `java -jar` and in a separate Tomcat, puts the correlation id in the lines, and closes the
+  file at the end. Leave `@Slf4j` and any static logger out of that class: Java would create the log before `main`, and
+  the last lines of the application would be lost. A program without Spring calls `LoggerConfig.configure()` first.
 
 Spring finds most of core's classes by the component scan. An application whose main class is in the package
 `dev.barrikeit` needs nothing else. Any other must add `dev.barrikeit.core` to its `scanBasePackages`, and with
@@ -89,9 +101,9 @@ a key under `security` that is not in this table, or with a value outside the ra
 | `security.app-validator-filter.app-self-name` | text | None | Value that it must have |
 | `security.app-validator-filter.app-security-name` | text | None | Accepted, but core does not use it |
 | `security.rate-limit.enabled` | boolean | `true` | Limits the requests of each address to the login, registration and refresh |
-| `security.rate-limit.capacity` | integer | `5` | Requests that an address can make at once |
-| `security.rate-limit.refill-tokens` | integer | `5` | Requests that it gets back in each period |
-| `security.rate-limit.refill-period-minutes` | integer, in minutes | `1` | Length of the period |
+| `security.rate-limit.capacity` | integer | `5` | Requests that an address can make at once. At least 1, checked |
+| `security.rate-limit.refill-tokens` | integer | `5` | Requests that it gets back in each period. At least 1, checked |
+| `security.rate-limit.refill-period-minutes` | integer, in minutes | `1` | Length of the period. At least 1, checked |
 | `security.rate-limit.trusted-proxies` | list | Empty: `X-Forwarded-For` is ignored | Addresses or CIDR ranges of the reverse proxies. Behind one, set it, or all its users share one allowance |
 | `security.websocket.topics` | list | Empty: only `/user/queue/**` | Other destinations that clients can subscribe to. Ant patterns work |
 | `security.websocket.session-check-interval` | duration | `30s` | How often the open sockets are checked for ended sessions. A plain number is in seconds. At least 100 ms, checked |
@@ -101,8 +113,8 @@ a key under `security` that is not in this table, or with a value outside the ra
   check them, and without them requests are refused. Over STOMP the check works by itself. Over HTTP, the application
   has to add `AppHeaderValidatorFilter` to its security configuration.
 - **The rate limit** belongs to `SecurityConfiguration`. An application with a security configuration of its own has to
-  add `RateLimitingFilter`, as `generic-boot` does, and `WebSocketSecurityConfiguration` has no rate limit. The startup
-  does not check these numbers: use positive ones.
+  add `RateLimitingFilter`, as `generic-boot` does, and `WebSocketSecurityConfiguration` has no rate limit. Its
+  numbers are not checked while it is off.
 
 With `security.enabled=false`, every request is accepted without a login, there is no CSRF protection, STOMP messages
 are not checked and the log has a warning. The `jwt` settings can be missing, but without them no token can be issued or
@@ -124,7 +136,7 @@ changes it from the code.
 
 ### Log
 
-`LoggerConfig.configure()` reads these from `logger.yml`, `logger.yaml` or `logger.properties`, the first that exists.
+`LoggerConfig` reads these from `logger.yml`, `logger.yaml` or `logger.properties`, the first that exists.
 It looks in the classpath, and then in the working directory and its `src/main/resources`. The file is not Spring's: it
 has no profiles or `${...}`, and `application.yaml` does not change it. All are optional.
 
@@ -136,13 +148,28 @@ has no profiles or `${...}`, and `application.yaml` does not change it. All are 
 | `logging.file.enabled` | boolean | `false` | Writes in files too |
 | `logging.file.path` | text | `logs` | Folder, created if missing. A relative one starts at the working directory |
 | `logging.file.name` | text | `application` | Start of the name: `application-0.log` is the current file |
-| `logging.file.max-size-mb` | integer | `200` | Size at which another file starts, 2047 at most |
+| `logging.file.max-size-mb` | integer | `200` | Size at which another file starts. 0 is no limit |
 | `logging.file.max-files` | integer | `30` | Files that are kept. Less than 1 is 1 |
 | `logging.format.date` | date pattern | `yyyy-MM-dd HH:mm:ss.SSS` | Date of each line. A wrong pattern is ignored |
 | `logging.format.logger.width` | integer | `40` | Minimum width of the logger's name, from 1 |
 
 The levels are `OFF`, `ERROR` (or `FATAL`), `WARN` (or `WARNING`), `INFO`, `DEBUG`, `TRACE` and `ALL`. Any other text is
 `INFO`. If several libraries have the same file, their settings are joined and the first one in the classpath wins.
+
+The levels hold until the application stops. With `LoggedApplication`, the lines written during a request have its
+correlation id after the thread, and the others have nothing there:
+
+```
+2026-12-28 10:11:12.345 INFO  --- [main] dev.barrikeit.Main                       - outside a request
+2026-12-28 10:11:13.456 DEBUG --- [http-nio-9891-exec-1] [550e8400-e29b-41d4-a716-446655440000] dev.barrikeit.rest.UserCrudController    - inside one
+```
+
+Work that a request hands to another thread keeps the id if it is wrapped in `CorrelationIdFilter.withCurrentId`.
+
+In a separate Tomcat, each application has its own files, levels and format, and its lines are not in Tomcat's files.
+Tomcat's own log does not change. A relative `logging.file.path` starts at the folder that Tomcat was started from, the
+same one for all its applications: give each a different `logging.file.name`. In a server that has one log for all its
+applications, which Tomcat's own start scripts avoid, `LoggerConfig` changes nothing and writes a warning.
 
 ### Files read with `runtime`
 
@@ -165,6 +192,27 @@ Spring. `datasource` can be another prefix, given as the second argument.
 | `datasource.hikari.connection-timeout` | integer, in ms | `30000` | Wait for a connection |
 | `datasource.hikari.idle-timeout` | integer, in ms | `600000` | Time that a free connection is kept |
 | `datasource.hikari.max-lifetime` | integer, in ms | `1800000` | Life of a connection |
+
+## 3.1.0
+
+Nothing was removed. To use the new log, make the main class extend `LoggedApplication`, as explained in "Modules". An
+application that still calls `LoggerConfig.configure()` in `main` works as before, without the id in the lines.
+
+- **A separate Tomcat uses the log of `logger`** if the main class extends `LoggedApplication`. Until now it only did
+  when the application was started from its main class.
+- **The correlation id is in every line of a request**, and not only in the one that says which it is. That includes
+  the errors of the filters and what Tomcat logs of a request that failed. If something reads these files, note that
+  the id is between the thread and the logger.
+- **`X-Correlation-ID` from a client** is only accepted with letters, digits, `-` and `_`, 64 at most. Any other gets a
+  new id. It is written in the log, and could forge lines.
+- **STOMP:** each frame from a client, except the heartbeats, has an id of its own in the lines it causes. The client
+  does not receive it.
+- **The levels of the packages last.** After a garbage collection, those of packages that nothing was using went back to
+  `logging.level`, and the log filled with lines of Hibernate or Hikari.
+- **The last lines before stopping** are written, and so is the reason of an application that cannot start.
+- **`logging.file.max-size-mb`** can be more than 2047.
+- **Rate limit:** `capacity`, `refill-tokens` or `refill-period-minutes` under 1 stop the application at the start, with
+  the name of the setting. Until now it started, and every login was refused.
 
 ## 3.0.0
 

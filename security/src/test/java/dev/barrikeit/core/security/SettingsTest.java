@@ -48,6 +48,20 @@ class SettingsTest {
         .hasStackTraceContaining("BindValidationException");
   }
 
+  /** They used to start, and then every login was a 401. */
+  @ParameterizedTest
+  @ValueSource(strings = {"capacity", "refill-tokens", "refill-period-minutes"})
+  void theNumbersOfTheRateLimitAreAtLeastOne(String name) {
+    String setting = "--security.rate-limit." + name + "=";
+    for (String value : new String[] {"0", "-1"}) {
+      assertThatThrownBy(() -> start(setting + value))
+          .hasStackTraceContaining("security.rate-limit." + name + " must be at least 1");
+    }
+    start(setting + "1");
+    start(setting + "0", "--security.rate-limit.enabled=false");
+    start(setting + "0", "--security.enabled=false");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"expiration", "expiration-refresh"})
   void bothTokenLifetimesAreRequired(String name) {

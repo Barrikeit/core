@@ -1,6 +1,7 @@
 package dev.barrikeit.core.security.config;
 
 import dev.barrikeit.core.security.interceptor.AppHeaderValidatorInterceptor;
+import dev.barrikeit.core.security.interceptor.CorrelationIdInterceptor;
 import dev.barrikeit.core.security.interceptor.JwtChannelInterceptor;
 import dev.barrikeit.core.security.interceptor.SocketMonitor;
 import dev.barrikeit.core.security.interceptor.StompDestinationInterceptor;
@@ -39,6 +40,7 @@ import org.springframework.web.socket.config.annotation.WebSocketTransportRegist
  *   <li>Makes {@code @PreAuthorize} work on {@code @MessageMapping} methods.
  *   <li>Closes sockets when their login ends ({@link SocketMonitor}).
  *   <li>Answers rejected frames with a code ({@link StompErrorHandler}).
+ *   <li>Gives the log lines of each frame an id in common ({@link CorrelationIdInterceptor}).
  * </ul>
  *
  * <p>{@code @EnableWebSocketSecurity} is not used because it demands a CSRF token, which a stateless
@@ -99,6 +101,7 @@ public class WebSocketSecurityAutoConfiguration {
     }
     return () -> {
       List<ChannelInterceptor> interceptors = new ArrayList<>();
+      interceptors.add(new CorrelationIdInterceptor()); // first: the checks also write in the log
       interceptors.add(appHeaderInterceptor);
       interceptors.add(jwtInterceptor);
       interceptors.add(new StompDestinationInterceptor(securityProperties));

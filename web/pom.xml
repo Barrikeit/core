@@ -6,7 +6,7 @@
     <parent>
         <groupId>dev.barrikeit</groupId>
         <artifactId>core</artifactId>
-        <version>3.0.0</version>
+        <version>3.1.0</version>
     </parent>
 
     <artifactId>web</artifactId>
@@ -15,6 +15,10 @@
         <dependency>
             <groupId>dev.barrikeit</groupId>
             <artifactId>exception</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>dev.barrikeit</groupId>
+            <artifactId>logger</artifactId>
         </dependency>
         <dependency>
             <groupId>dev.barrikeit</groupId>
@@ -34,6 +38,13 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The log of a separate Tomcat -->
+        <dependency>
+            <groupId>org.apache.tomcat</groupId>
+            <artifactId>tomcat-juli</artifactId>
+            <version>11.0.30</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

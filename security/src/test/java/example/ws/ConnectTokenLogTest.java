@@ -70,7 +70,7 @@ class ConnectTokenLogTest {
     }
   }
 
-  private static String token(UserSessionService sessions, JwtUtil jwtUtil) {
+  static String token(UserSessionService sessions, JwtUtil jwtUtil) {
     UUID user = UUID.randomUUID();
     String jti = UUID.randomUUID().toString();
     OffsetDateTime now = OffsetDateTime.now();

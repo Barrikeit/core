@@ -9,11 +9,14 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.logging.FileHandler;
+import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogManager;
 import java.util.logging.LogRecord;
@@ -48,6 +51,9 @@ import java.util.logging.StreamHandler;
  *     org.hibernate: ERROR
  *     com.zaxxer.hikari: ERROR
  * </pre>
+ *
+ * <p>A program calls {@link #configure()}: all the log of its JVM is its own. An application inside a
+ * servlet container calls {@link #configureInContainer()}, which leaves the server's log alone.
  */
 public final class LoggerConfig {
 
@@ -55,28 +61,140 @@ public final class LoggerConfig {
     "logger.yml", "logger.yaml", "logger.properties"
   };
   private static final String LEVELS_PREFIX = "logging.levels.";
+  private static final String LOG_MANAGER = "java.util.logging.manager";
+
+  /** The loggers with a level of their own. Java forgets the level of a logger that nobody holds. */
+  private static final List<Logger> LEVELS = new ArrayList<>();
+
+  /** What {@link #close()} has to undo. */
+  private static final List<Handler> HANDLERS = new ArrayList<>();
+
+  /** Those that the container had put in the root logger of the application: they go back. */
+  private static final List<Handler> SERVER_HANDLERS = new ArrayList<>();
+
+  private static Logger root;
+  private static boolean inContainer;
+  private static boolean usedParentHandlers;
+  private static volatile boolean closedByProgram;
+  private static volatile Supplier<String> requestId = () -> null;
 
   private LoggerConfig() {}
 
-  public static void configure() {
+  /** For a program that owns its JVM. Call it first in {@code main}, before anything writes a log. */
+  public static synchronized void configure() {
     System.setProperty("org.springframework.boot.logging.LoggingSystem", "none");
     Map<String, String> props = loadConfigFile();
-    Level level = toJulLevel(props.getOrDefault("logging.level", "INFO"));
-    applyConfig(level, props);
+    configure(toJulLevel(props.getOrDefault("logging.level", "INFO")), props);
   }
 
-  public static void configure(Level level) {
-    applyConfig(level, Map.of());
+  public static synchronized void configure(Level level) {
+    configure(level, Map.of());
+  }
+
+  /**
+   * Like {@link #configure()}, for a program that calls {@link #close()} once it has finished.
+   * Otherwise Java closes the log as soon as the JVM begins to stop, and what is written after that is
+   * lost. If something has already used the log, that cannot be avoided.
+   */
+  public static synchronized void configureUntilClosed() {
+    closedByProgram = true;
+    // Java creates it when the log is first used
+    if (System.getProperty(LOG_MANAGER) == null) {
+      System.setProperty(LOG_MANAGER, ProgramLogManager.class.getName());
+    }
+    configure();
+  }
+
+  /** After {@link #configureUntilClosed()}, if the program has failed and will not call {@code close}. */
+  public static void letJavaClose() {
+    closedByProgram = false;
+  }
+
+  /**
+   * For an application inside a servlet container such as Tomcat, which gives each application a root
+   * logger of its own. Only that one is changed, so the applications do not mix, and neither the log of
+   * the server nor the settings of the JVM change. Call {@link #close()} when the application stops.
+   *
+   * @return false if the container has a single root logger for everything. It is the server's, so
+   *     nothing is changed
+   */
+  public static synchronized boolean configureInContainer() {
+    close();
+    Logger own = LogManager.getLogManager().getLogger("");
+    if (own == null || own == serverRoot()) {
+      Logger.getLogger(LoggerConfig.class.getName())
+          .warning("The applications of this server share its log: logger.yaml is not used");
+      return false;
+    }
+    Map<String, String> props = loadConfigFile();
+    // Each line would be in the server's log too: Tomcat gives its handlers to this logger as well as
+    // to its own, which keeps them
+    inContainer = true;
+    usedParentHandlers = own.getUseParentHandlers();
+    own.setUseParentHandlers(false);
+    for (Handler handler : own.getHandlers()) {
+      own.removeHandler(handler);
+      SERVER_HANDLERS.add(handler);
+    }
+    applyConfig(own, toJulLevel(props.getOrDefault("logging.level", "INFO")), props);
+    return true;
+  }
+
+  /**
+   * Where the id of the request that the current thread is serving comes from: null if there is none.
+   * It is written in each line. This module does not know SLF4J, so it cannot read the MDC by itself.
+   */
+  public static void setRequestId(Supplier<String> supplier) {
+    requestId = supplier;
+  }
+
+  static boolean isClosedByProgram() {
+    return closedByProgram;
+  }
+
+  /** Closes the file. In a container, whatever is written afterwards goes to the server's log. */
+  public static synchronized void close() {
+    for (Handler handler : HANDLERS) {
+      root.removeHandler(handler);
+      handler.close();
+    }
+    HANDLERS.clear();
+    LEVELS.clear();
+    if (inContainer) {
+      SERVER_HANDLERS.forEach(root::addHandler);
+      SERVER_HANDLERS.clear();
+      root.setUseParentHandlers(usedParentHandlers);
+      inContainer = false;
+    }
+    root = null;
   }
 
   // -------------------------------------------------------------------------
 
-  private static void applyConfig(Level rootLevel, Map<String, String> props) {
+  private static void configure(Level rootLevel, Map<String, String> props) {
+    close();
     Logger rootLogger = LogManager.getLogManager().getLogger("");
-
     for (var handler : rootLogger.getHandlers()) {
       rootLogger.removeHandler(handler);
     }
+    applyConfig(rootLogger, rootLevel, props);
+    installUncaughtExceptionHandler();
+  }
+
+  /** The root logger of the server's own classes. */
+  private static Logger serverRoot() {
+    Thread thread = Thread.currentThread();
+    ClassLoader application = thread.getContextClassLoader();
+    thread.setContextClassLoader(ClassLoader.getSystemClassLoader());
+    try {
+      return LogManager.getLogManager().getLogger("");
+    } finally {
+      thread.setContextClassLoader(application);
+    }
+  }
+
+  private static void applyConfig(Logger rootLogger, Level rootLevel, Map<String, String> props) {
+    root = rootLogger;
 
     // Console (stdout) — coloured.
     boolean consoleEnabled = Boolean.parseBoolean(props.getOrDefault("logging.console", "true"));
@@ -88,9 +206,15 @@ public final class LoggerConfig {
               super.publish(record);
               flush();
             }
+
+            /** The console is not ours to close. */
+            @Override
+            public synchronized void close() {
+              flush();
+            }
           };
       consoleHandler.setLevel(Level.ALL);
-      rootLogger.addHandler(consoleHandler);
+      addHandler(consoleHandler);
     }
 
     // Rolling file — plain (no ANSI).
@@ -100,22 +224,27 @@ public final class LoggerConfig {
       if (fileHandler != null) {
         fileHandler.setFormatter(buildFormatter(props, false));
         fileHandler.setLevel(Level.ALL);
-        rootLogger.addHandler(fileHandler);
+        addHandler(fileHandler);
       }
     }
 
     // Root level + per-logger levels. Handlers are at ALL, so logger levels do the filtering.
     rootLogger.setLevel(rootLevel);
     applyLoggerLevels(props);
+  }
 
-    installUncaughtExceptionHandler();
+  private static void addHandler(Handler handler) {
+    root.addHandler(handler);
+    HANDLERS.add(handler);
   }
 
   private static void applyLoggerLevels(Map<String, String> props) {
     for (Map.Entry<String, String> entry : props.entrySet()) {
       if (entry.getKey().startsWith(LEVELS_PREFIX)) {
         String loggerName = entry.getKey().substring(LEVELS_PREFIX.length());
-        Logger.getLogger(loggerName).setLevel(toJulLevel(entry.getValue()));
+        Logger logger = Logger.getLogger(loggerName);
+        logger.setLevel(toJulLevel(entry.getValue()));
+        LEVELS.add(logger);
       }
     }
   }
@@ -157,7 +286,9 @@ public final class LoggerConfig {
       }
     }
 
-    return new LoggerFormatter(dateFormat, width, ansi);
+    LoggerFormatter formatter = new LoggerFormatter(dateFormat, width, ansi);
+    formatter.setRequestId(() -> requestId.get());
+    return formatter;
   }
 
   private static FileHandler buildFileHandler(Map<String, String> props) {
@@ -166,11 +297,11 @@ public final class LoggerConfig {
       Files.createDirectories(Path.of(dir));
 
       String name = props.getOrDefault("logging.file.name", "application");
-      int maxSizeMb = parseInt(props.get("logging.file.max-size-mb"), 200);
+      long maxSizeMb = Math.max(0, parseInt(props.get("logging.file.max-size-mb"), 200));
       int maxFiles = parseInt(props.get("logging.file.max-files"), 30);
 
       String pattern = dir + "/" + name + "-%g.log";
-      // limit (bytes) triggers rotation; count is the number of rotated files kept; append=true.
+      // limit (bytes, 0 for none) triggers rotation; count is the number of rotated files kept; append=true.
       return new FileHandler(pattern, maxSizeMb * 1024 * 1024, Math.max(1, maxFiles), true);
     } catch (IOException e) {
       System.err.println("[LoggerConfig] Could not initialise file logging: " + e.getMessage());
